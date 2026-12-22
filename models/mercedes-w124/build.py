@@ -10,25 +10,29 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 QUALITY = {'full': dict(h=19., ds=13., bevel=3, seg=1.0), 'draft': dict(h=30., ds=20., bevel=2, seg=.6), 'light': dict(h=72., ds=95., bevel=1, seg=.34, light=True)}
 CACHE = os.environ.get('W124_CACHE', '/tmp/w124-cache')
 BODY = ['fender', 'doors', 'side', 'hood_roof', 'lid', 'clad']
-TASKS = ['body:' + b for b in BODY] + ['side_glass', 'screens', 'cowl_small', 'handles', 'mirrors', 'bumpers', 'grille', 'headlamps', 'badges', 'wheels', 'liners', 'interior']
+COCKPIT = ['dash', 'instruments', 'console', 'controls']
+CABIN = ['seats', 'rear', 'doorcards', 'roof']
+TASKS = ['body:' + b for b in BODY] + ['side_glass', 'screens', 'cowl_small', 'handles', 'mirrors', 'bumpers', 'grille', 'headlamps', 'badges', 'wheels', 'liners', 'floor'] + COCKPIT + CABIN
 
 
 def run(task, q):
-    mod = {'bumpers': 'front_rear', 'grille': 'front_rear', 'headlamps': 'front_rear', 'badges': 'front_rear', 'wheels': 'wheels', 'liners': 'cabin', 'interior': 'cabin'}.get(task, 'trim')
-    src = b''.join(open(f'{HERE}/w124/{f}.py', 'rb').read() for f in ('surface', 'charts', 'meshkit', 'body', mod))
+    mod = {'bumpers': 'front_rear', 'grille': 'front_rear', 'headlamps': 'front_rear', 'badges': 'front_rear', 'wheels': 'wheels', 'liners': 'cabin', 'floor': 'cabin', **dict.fromkeys(COCKPIT, 'dash'), **dict.fromkeys(CABIN, 'upholstery')}.get(task, 'trim')
+    dep = ('surface', 'charts', 'meshkit', 'body', mod) + (('signs', 'facework') if mod in ('dash', 'upholstery') else ())
+    src = b''.join(open(f'{HERE}/w124/{f}.py', 'rb').read() for f in dep)
     key = hashlib.sha1(src + repr((task, sorted(QUALITY[q].items()))).encode()).hexdigest()[:16]
     fn = f'{CACHE}/{key}.pkl'
     if os.path.exists(fn):
         return pickle.load(open(fn, 'rb'))
     t = time.time()
-    from w124 import meshkit as mk, body, trim, front_rear as fr, wheels, cabin
+    from w124 import meshkit as mk, body, trim, front_rear as fr, wheels, cabin, dash, upholstery as up
     mk.Q.update(QUALITY[q]); mk.PARTS.clear()
     if task.startswith('body:'):
         body.build(task[5:])
     else:
         {'side_glass': trim.side_glass, 'screens': lambda: trim.screens(body.outlines()), 'cowl_small': lambda: (trim.cowl(), trim.wiper(), trim.small()), 'handles': trim.handles,
          'mirrors': trim.mirrors, 'bumpers': fr.bumpers, 'grille': fr.grille, 'headlamps': lambda: fr.lamps(body.outlines()), 'badges': lambda: (fr.badges(), fr.boot_details()),
-         'wheels': wheels.build, 'liners': lambda: (cabin.liners(), cabin.wells(), cabin.underbody()), 'interior': cabin.interior}[task]()
+         'wheels': wheels.build, 'liners': lambda: (cabin.liners(), cabin.wells(), cabin.underbody()), 'floor': cabin.floor, 'seats': up.seats, 'rear': up.rear, 'doorcards': up.doors, 'roof': up.roof,
+         'dash': dash.dashboard, 'instruments': dash.instruments, 'console': dash.console, 'controls': dash.controls}[task]()
     out = (task, time.time() - t, list(mk.PARTS))
     os.makedirs(CACHE, exist_ok=True)
     tmp = f'{fn}.{os.getpid()}'; pickle.dump(out, open(tmp, 'wb')); os.replace(tmp, fn)

@@ -10,9 +10,10 @@ from .charts import onto, grad
 PARTS = []            # dicts: name, group, mat, V, N (or None), faces, wheel flag
 Q = dict(h=19., ds=13., bevel=3, seg=1.0, light=False)       # quality; build.py overrides it for the light version
 # details the light version does without
-SKIP = ('HeaterWire', 'Flute', 'GrilleFins', 'Gauge', 'CowlLouvre', 'JackCover', 'FuelFlap', 'Stalk', 'HeadrestPost', 'BrakeDisc', 'HandleInlay', 'BeltSeal', 'LockCylinder', 'RimDisc',
-        'GrilleBadge', 'HeadlampCap', 'HeadlampBulb', 'Vent', 'Radio', 'WoodTrim', 'Armrest', 'SteeringStar', 'WasherJet', 'FrontArm', 'RearArm', 'PropShaft', 'TailPipeInner', 'IndicatorBezel',
-        'BootGripTrim', 'WiperClaw', 'WiperYoke', 'WiperSpine', 'WiperPin', 'Aerial', 'BootLock', 'IntakeSlat1', 'IntakeSlat3', 'ExhaustPipe', 'Differential', 'CushionBolster', 'BackBolster', 'GearLever')
+SKIP = ('HeaterWire', 'Flute', 'GrilleFins', 'CowlLouvre', 'JackCover', 'FuelFlap', 'HeadrestPost', 'BrakeDisc', 'HandleInlay', 'BeltSeal', 'LockCylinder', 'RimDisc',
+        'GrilleBadge', 'HeadlampCap', 'HeadlampBulb', 'WasherJet', 'FrontArm', 'RearArm', 'PropShaft', 'TailPipeInner', 'IndicatorBezel',
+        'BootGripTrim', 'WiperClaw', 'WiperYoke', 'WiperSpine', 'WiperPin', 'Aerial', 'BootLock', 'IntakeSlat1', 'IntakeSlat3', 'ExhaustPipe', 'Differential', 'VentVane', 'VentBack', 'VentTab', 'RadioGrille', 'PedalRibs', 'FloorMat', 'LeverSigns', 'BuckleText', 'BuckleStalk', 'RecliningCover', 'MapPocket', 'PocketGap', 'BeltAnchor', 'ShelfSpeaker', 'FirstAidLid', 'Vanity', 'SunVisorRod',
+        'SunVisorClip', 'ReadingLamp', 'DomeLampRim', 'LockPin', 'DoorHandleRim', 'SelectorBoot', 'Demister', 'PadLines', 'VentWheelSlot', 'MirrorSwitchFrame', 'RearAshtrayLid', 'SteeringStarRing', 'PedalArm')
 
 
 def rdp(P, tol):

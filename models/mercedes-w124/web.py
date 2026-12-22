@@ -8,6 +8,21 @@ import bpy, bmesh
 import numpy as np
 
 
+SOFT = ('leather', 'interior', 'carpet', 'dash', 'dial', 'piping', 'wood')      # broad cabin surfaces, where sampling noise would show as stains
+
+
+def smooth(me, c, n=10):
+    """Average the baked shade along the mesh edges."""
+    e = np.empty(len(me.edges) * 2, 'i'); me.edges.foreach_get('vertices', e); e = e.reshape(-1, 2)
+    p = np.empty(len(me.vertices) * 3, 'f'); me.vertices.foreach_get('co', p); p = p.reshape(-1, 3)
+    w = 1 / np.maximum(np.linalg.norm(p[e[:, 0]] - p[e[:, 1]], axis=1), .004)      # near neighbours count more
+    W = np.bincount(e.ravel(), np.repeat(w, 2), len(p))
+    for _ in range(n):
+        s = np.stack([np.bincount(e[:, 0], w * c[e[:, 1], k], len(p)) + np.bincount(e[:, 1], w * c[e[:, 0], k], len(p)) for k in range(4)], 1)
+        c = np.where(W[:, None] > 0, .4 * c + .6 * s / np.maximum(W, 1e-9)[:, None], c)
+    return c.astype('f')
+
+
 def main(src, dst, samples=48):
     bpy.ops.wm.open_mainfile(filepath=src)
     s = bpy.context.scene
@@ -48,9 +63,11 @@ def main(src, dst, samples=48):
         bpy.ops.object.bake(type='AO', target='VERTEX_COLORS')
     for o in bake:                                          # clean up points that lie inside other parts
         c = np.empty(len(o.data.vertices) * 4, 'f'); a = o.data.color_attributes['AO']; a.data.foreach_get('color', c)
-        c = np.nan_to_num(c); a.data.foreach_set('color', c)
+        c = np.nan_to_num(c)
+        if o.data.materials[0].name in SOFT: c = smooth(o.data, c.reshape(-1, 4)).ravel()
+        a.data.foreach_set('color', c)
     for o in clear: o.hide_render = False
-    bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_texcoords=False, export_animations=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True)
+    bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_animations=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True)
 
 
 if __name__ == '__main__':

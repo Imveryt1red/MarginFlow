@@ -26,9 +26,9 @@ def main(q='full'):
     return ok and not bad and not io
 
 
-def inside_out(P, rays=1500):
+def inside_out(P, rays=4000):
     """Share of sight lines, per part, that meet the back of its faces. Engines hide such faces.
-    Liners, wheel wells and the sheet behind the grille only hide the gaps; their backs may show from below or through the cabin.
+    Liners, wheel wells, door cards and the sheets behind the grille and the rims only back other parts; their backs may show from below.
     Looks at the car from a sphere of viewpoints outside and from a few seats inside; glass is ignored."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -53,7 +53,7 @@ def inside_out(P, rays=1500):
             h = bvh.ray_cast(Vector(e), Vector(d))
             if h[2] is not None:
                 seen[who[h[2]]] += 1; back[who[h[2]]] += n[h[2]] @ d > 0
-    return {p['name']: (int(b), int(s)) for p, b, s in zip(P, back, seen) if s > 3 and b > .6 * s and not p['name'].startswith(('Liner', 'WheelWell', 'GrilleBack'))}
+    return {p['name']: (int(b), int(s)) for p, b, s in zip(P, back, seen) if s > 3 and b > .6 * s and not p['name'].startswith(('Liner', 'WheelWell', 'GrilleBack', 'DoorCard', 'RimDisc'))}
 
 
 if __name__ == '__main__':

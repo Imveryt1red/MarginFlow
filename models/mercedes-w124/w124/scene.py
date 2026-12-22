@@ -1,4 +1,5 @@
 """Blender side: materials, object creation, studio, export."""
+import os, tempfile
 import bpy, bmesh, math
 import numpy as np
 from mathutils import Vector
@@ -37,13 +38,71 @@ MATS = {
     'optic_white': ('#e9ebe8', .25, .25, dict(emit=.12)),
     'trim_black': ('#0c0c0e', 0, .2, {}),
     'mirror': ('#c8ccd0', 1, .03, {}),
-    'interior': ('#363539', 0, .8, {}),
-    'leather': ('#454348', 0, .6, {}),
-    'wood': ('#4a2a18', 0, .3, dict(coat=.8)),
+    'interior': ('#77767b', 0, .75, {}),
+    'leather': ('#85848a', 0, .5, {}),
+    'piping': ('#5a595e', 0, .5, {}),
+    'belt': ('#1a1a1d', 0, .7, {}),
+    'carpet': ('#5a585d', 0, .95, {}),
+    'dash': ('#232328', 0, .62, {}),
+    'cluster': ('#2c2c33', 0, .6, {}),
+    'dial_face': ('#0c0c10', 0, .7, {}),
+    'switch': ('#151518', 0, .38, {}),
+    'key': ('#2a2a30', 0, .42, {}),
+    'hub': ('#7a7d85', 0, .5, {}),
+    'print': ('#f1f1ec', 0, .6, dict(emit=.25)),
+    'needle': ('#f6cf1c', 0, .5, dict(emit=.3)),
+    'needle_red': ('#d8322a', 0, .5, dict(emit=.2)),
+    'lamp_red': ('#dd2a1d', 0, .4, dict(emit=.35)),
+    'lamp_amber': ('#f2a21a', 0, .4, dict(emit=.3)),
+    'lamp_green': ('#27c469', 0, .4, dict(emit=.4)),
+    'lamp_blue': ('#2f5fe0', 0, .4, dict(emit=.35)),
+    'lcd': ('#a9b51f', 0, .3, dict(emit=.3)),
+    'hazard': ('#d3170f', 0, .22, dict(coat=.5)),
+    'wood': ('#6e3a1a', 0, .22, dict(coat=.6)),
     'dial': ('#e6e2d8', 0, .5, {}),
     'plate': ('#26262a', 0, .45, {}),
     'under': ('#0e0e10', 0, .9, {}),
 }
+
+
+def burr(n=640, seed=4):
+    """Burr walnut as an RGB array that tiles: warped noise with eyes and fine figure."""
+    r = np.random.default_rng(seed)
+    def noise(f, rough=1.):                              # periodic noise band around frequency f
+        k = np.hypot(*np.meshgrid(np.fft.fftfreq(n) * n, np.fft.fftfreq(n) * n))
+        a = np.fft.ifft2(np.fft.fft2(r.normal(size=(n, n))) * np.exp(-((k - f) / (f * .55 * rough)) ** 2)).real
+        return a / a.std()
+    y, x = np.mgrid[0:n, 0:n].astype(float)
+    dx, dy = 26 * noise(4) + 9 * noise(11), 26 * noise(4) + 9 * noise(11)
+    warp = lambda a: a[(y + dy).astype(int) % n, (x + dx).astype(int) % n]
+    big, mid, fine = warp(noise(3)), warp(noise(12)), warp(noise(46))
+    lines = np.sin(5.5 * warp(noise(5)) + 1.2 * mid)                     # contour figure
+    v = .47 + .13 * big + .10 * mid + .055 * fine + .09 * lines
+    eyes = np.clip(warp(noise(17)) - 1.75, 0, 1) * (warp(noise(4)) > .2)
+    v = np.clip(v - .55 * eyes, 0, 1)
+    ramp = np.array([[0, 30, 14, 7], [.25, 56, 27, 13], [.45, 94, 47, 21], [.62, 124, 67, 30], [.8, 148, 87, 42], [1, 170, 110, 60]])
+    return np.stack([np.interp(v, ramp[:, 0], ramp[:, i]) for i in (1, 2, 3)], -1) / 255
+
+
+def wood_texture(tree, bsdf, folder=None):
+    img = bpy.data.images.get('w124-wood.jpg')
+    if img is None:
+        a = burr(); n = len(a)
+        img = bpy.data.images.new('w124-wood.jpg', n, n)
+        img.pixels.foreach_set(np.concatenate([a, np.ones((n, n, 1))], -1).astype('f').ravel())
+        img.filepath_raw = os.path.join(folder or tempfile.gettempdir(), 'w124-wood.jpg'); img.file_format = 'JPEG'; img.save(); img.pack()
+    t = tree.nodes.new('ShaderNodeTexImage'); t.image = img
+    tree.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+
+
+def wood_uv(me, k=2.6):
+    """Box projection, 1 / k metres per tile."""
+    uv = me.uv_layers.new(name='UVMap')
+    n = len(me.loops); vi = np.empty(n, 'i'); me.loops.foreach_get('vertex_index', vi)
+    co = np.empty(len(me.vertices) * 3, 'f'); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)[vi]
+    ax = np.concatenate([[int(np.argmax(np.abs(p.normal)))] * p.loop_total for p in me.polygons]); ax = np.where(ax == 1, 2, ax)
+    q = np.where((ax == 0)[:, None], co[:, [1, 2]], co[:, [0, 1]] - co[:, [2, 2]] * [0, 1])
+    uv.data.foreach_set('uv', (q * k).astype('f').ravel())
 
 
 def material(name):
@@ -65,6 +124,7 @@ def material(name):
     if 'alpha' in ex:
         b.inputs['Alpha'].default_value = ex['alpha']
         m.surface_render_method = 'BLENDED'
+    if name == 'wood': wood_texture(m.node_tree, b)
     m.diffuse_color = lin(col)
     return m
 
@@ -111,6 +171,7 @@ def realize(quads=True):
         elif p['smooth'] is not None:
             me.set_sharp_from_angle(angle=math.radians(p['smooth']))
         me.materials.append(material(p['mat']))
+        if p['mat'] == 'wood': wood_uv(me)
         o = bpy.data.objects.new(p['name'], me)
         cols[g].objects.link(o); objs.append(o)
         if 'origin' in p:
@@ -139,9 +200,12 @@ def hierarchy(objs):
 
 def export(stem):
     """GLB (+Y up, car facing +Z), FBX and OBJ. Call before studio() so that only the car is written."""
-    bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', export_texcoords=False, export_animations=False, export_yup=True)
-    bpy.ops.export_scene.fbx(filepath=stem + '.fbx', object_types={'EMPTY', 'MESH'}, mesh_smooth_type='FACE', add_leaf_bones=False, bake_anim=False)
-    bpy.ops.wm.obj_export(filepath=stem + '.obj', export_uv=False, export_materials=True)
+    img = bpy.data.images.get('w124-wood.jpg')
+    if img:                                              # the wood picture lies next to the files that refer to it
+        img.filepath_raw = os.path.join(os.path.dirname(stem), img.name); img.save()
+    bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', export_animations=False, export_yup=True)
+    bpy.ops.export_scene.fbx(filepath=stem + '.fbx', object_types={'EMPTY', 'MESH'}, mesh_smooth_type='FACE', path_mode='COPY', embed_textures=True, add_leaf_bones=False, bake_anim=False)
+    bpy.ops.wm.obj_export(filepath=stem + '.obj', export_materials=True, path_mode='STRIP')
 
 
 def studio(res=(1280, 720), samples=48, floor=True, world=.55):

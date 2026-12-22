@@ -33,8 +33,12 @@ button[aria-pressed=true]{background:var(--ink);color:#121214;border-color:var(-
 #load{position:absolute;left:0;right:0;bottom:0;padding:0 max(16px,2.4vw) 14px;font-size:14px;color:var(--soft)}
 #load i{display:block;height:3px;margin-top:6px;background:var(--amber);width:0}
 .dim{position:absolute;left:0;top:0;font:500 15px/1 var(--h);background:var(--bg);padding:4px 7px;border:1px solid var(--line);white-space:nowrap;pointer-events:none;will-change:transform}
-#bar{display:grid;gap:12px 28px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);padding:14px max(16px,2.4vw) 16px;background:var(--bg)}
+#bar{display:grid;gap:12px 28px;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);padding:14px max(16px,2.4vw) 16px;background:var(--bg)}
 .set{display:flex;flex-wrap:wrap;gap:8px;align-content:start}
+.set[hidden]{display:none}
+#tabs{gap:0;margin-bottom:10px}
+#tabs button{border-width:0 0 2px;border-color:var(--line);background:none;color:var(--soft);padding:0 18px 0 0;height:32px;font-size:16px}
+#tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--amber)}
 .set>span{flex:0 0 100%;color:var(--soft);font-size:14px}
 .sw{width:44px;padding:0;position:relative}
 .sw::after{content:'';position:absolute;inset:5px;background:var(--c)}
@@ -62,7 +66,11 @@ section>*{max-width:1240px;margin-inline:auto}
     <div id="load" role="status"><span id="ltext">Загружаю модель</span><i id="lbar"></i></div>
   </div>
   <div id="bar">
-    <div class="set" id="views"><span>Показать</span></div>
+    <div>
+      <div class="set" id="tabs"></div>
+      <div class="set" id="views"></div>
+      <div class="set" id="inside" hidden></div>
+    </div>
     <div>
       <div class="set" id="paints"><span>Цвет кузова</span></div>
       <div class="set" id="modes" style="margin-top:12px"><span>Режим</span></div>
@@ -77,8 +85,10 @@ section>*{max-width:1240px;margin-inline:auto}
     <div><h3>Колёса</h3><p>Шины 195/65 R15, колпаки с 13 прорезями и звездой, как на листе. Каждое колесо вращается вокруг своей оси.</p></div>
     <div><h3>Расхождение на листе</h3><p>База подписана как 2831 мм, но на виде сбоку нарисована примерно на 3080 мм. Вид сзади сжат по ширине примерно на 13%. В модели верны подписанные числа.</p></div>
     <div><h3>Фонари и дворник</h3><p>Сделаны как у настоящего W124, а не как на листе. Задние фонари скошены, рассеиватель ступенчатый: сверху поворотник и задний ход, ниже красная часть со стоп-сигналом. Дворник один, со щёткой около 600 мм.</p></div>
+    <div><h3>Салон</h3><p>Торпедо, щиток приборов и консоль построены по заводским фотографиям W124: автомат, ореховая отделка, кнопочный климат, магнитола Becker, электростеклоподъёмники.</p></div>
+    <div><h3>Кнопки и шкалы</h3><p>Каждая клавиша сделана отдельной деталью со своим значком, стрелки и цифры объёмные. Часть мелких надписей магнитолы на снимках не читается, они подобраны по смыслу.</p></div>
   </div>
-  <p class="src">Источники: <a href="https://drawingdatabase.com/mercedes-benz-w124/">заводской чертёж W124</a>, <a href="https://www.auto-data.net/en/mercedes-benz-w124-300-e-190hp-12826">размеры 300 E на auto-data.net</a>. Работа любительская, с маркой Mercedes-Benz не связана.</p>
+  <p class="src">Источники: <a href="https://drawingdatabase.com/mercedes-benz-w124/">заводской чертёж W124</a>, <a href="https://www.auto-data.net/en/mercedes-benz-w124-300-e-190hp-12826">размеры 300 E на auto-data.net</a>, <a href="https://www.auto-motor-und-sport.de/marken-modelle/mercedes/e-klasse/baureihe-124-e-klasse-w124-s124-c124-a124-f124-v124-vf124/">фотографии салона в auto motor und sport</a>. Работа любительская, с маркой Mercedes-Benz не связана.</p>
 </section>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
@@ -89,11 +99,14 @@ const $ = id => document.getElementById(id), V3 = (x, y, z) => new THREE.Vector3
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // car axes in the GLB: +X its left side, +Y up, +Z forward, metres
 const DIM = {L: 4868, W: 1786, H: 1425, B: 2831};
-const FILES = {light: ['w124-light.glb', 2245172], full: ['w124.glb', 15367288]};
+const FILES = {light: ['w124-light.glb', 3364448], full: ['w124.glb', 18261096]};
 const VIEWS = [
   ['Спереди', [3.6, 1.5, 4.9], [0, .56, .1], 28], ['Сзади', [3.5, 1.7, -5.1], [0, .58, -.2], 28], ['Сбоку', [8.7, .72, 0], [0, .66, 0], 28], ['Анфас', [0, .8, 8], [0, .68, 0], 20], ['Сверху', [.01, 9.2, 0], [0, 0, 0], 28],
   ['Решётка', [.55, .95, 3.75], [0, .74, 2.2], 28], ['Фара', [1.75, .85, 3.2], [.66, .68, 2.2], 28], ['Колесо', [2.5, .5, 2.2], [.8, .34, 1.415], 28], ['Рамки дверей', [3.1, 1.45, 1.3], [.72, 1.02, -.15], 34],
-  ['Зеркало', [1.9, 1.3, 2.1], [.86, .98, .72], 26], ['Задний фонарь', [1.45, 1.05, -3.8], [.52, .74, -2.4], 28], ['Дворник', [.75, 1.5, 2.05], [.29, 1.0, 1.02], 34], ['Шильдик', [.62, 1.0, -3.5], [.26, .8, -2.4], 26], ['Салон', [-.05, 1.12, -.62], [.12, .86, 1.2], 62]];
+  ['Зеркало', [1.9, 1.3, 2.1], [.86, .98, .72], 26], ['Задний фонарь', [1.45, 1.05, -3.8], [.52, .74, -2.4], 28], ['Дворник', [.75, 1.5, 2.05], [.29, 1.0, 1.02], 34], ['Шильдик', [.62, 1.0, -3.5], [.26, .8, -2.4], 26],
+  ['Весь салон', [.041, 1.192, -.43], [.01, .848, .521], 60], ['Приборы', [.37, 1.086, .157], [.37, .95, .566], 40], ['Кнопки', [-.01, .85, .235], [0, .722, .475], 46], ['Консоль', [-.041, .983, -.015], [0, .659, .435], 46],
+  ['Селектор', [-.062, .878, -.116], [0, .519, .157], 46], ['Свет', [.59, .85, .215], [.6, .755, .485], 34], ['Дверь', [.154, 1.008, -.035], [.79, .758, .258], 50], ['Сиденья', [-.308, 1.212, .349], [.123, .699, -.349], 58]];
+const INSIDE = 13;                                       // views from here on are taken in the cabin
 const PAINTS = [['Серый с чертежа', '#6b6a72'], ['Чёрный', '#0c0c0e'], ['Белый', '#d9d8d2'], ['Серебристый', '#a4a6ab'], ['Тёмно-синий', '#141f3a'], ['Тёмно-красный', '#4d0f18'], ['Тёмно-зелёный', '#14291f'], ['Бежевый', '#8d8069']];
 
 const stage = $('stage');
@@ -120,18 +133,19 @@ const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(3, 7, 4)
 const floor = new THREE.ShaderMaterial({transparent: true, depthWrite: false,
   vertexShader: 'attribute float ao; varying float a; varying vec2 p; void main(){ a = ao; p = position.xz / vec2(2.3, 3.9); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: 'varying float a; varying vec2 p; void main(){ float d = length(p), s = a * a; gl_FragColor = vec4(vec3(.27, .27, .285) * s, smoothstep(1., .2, d)); }'});
+const CABIN = /^(interior|leather|piping|carpet|dash|cluster|dial|switch|key|hub|print|wood|belt|hazard)/;
 // parts carry baked occlusion: it dims ambient light and reflections in gaps, arches and the cabin
-const shade = m => { m.vertexColors = false; if (/interior|leather|wood|dial/.test(m.name)) m.envMapIntensity = 3; m.onBeforeCompile = h => {
-  h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nattribute float ao; varying float vAo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAo = pow(ao, ' + (/interior|leather|wood|dial/.test(m.name) ? '.42' : '1.') + ');');
+const shade = m => { m.vertexColors = false; if (CABIN.test(m.name)) m.envMapIntensity = 3.4; if (m.map) m.map.anisotropy = 8; else if (m.name === 'wood') m.color.set('#6e3a1a').convertSRGBToLinear(); m.onBeforeCompile = h => {
+  h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nattribute float ao; varying float vAo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAo = pow(ao, ' + (CABIN.test(m.name) ? '.32' : '1.') + ');');
   h.fragmentShader = h.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAo;').replace('#include <aomap_fragment>', `
-    float sun = smoothstep(.12, .6, vAo), nv = saturate(dot(geometry.normal, geometry.viewDir)), so = clamp(pow(nv + vAo, exp2(-16. * material.roughness - 1.)) - 1. + vAo, 0., 1.);
-    reflectedLight.indirectDiffuse *= vAo; reflectedLight.directDiffuse *= sun; reflectedLight.directSpecular *= sun; reflectedLight.indirectSpecular *= so;
+    float sun = ${CABIN.test(m.name) ? '.4 * smoothstep(.2, 1., vAo)' : 'smoothstep(.12, .6, vAo)'}, nv = saturate(dot(geometry.normal, geometry.viewDir)), so = clamp(pow(nv + vAo, exp2(-16. * material.roughness - 1.)) - 1. + vAo, 0., 1.);
+    reflectedLight.indirectDiffuse *= vAo; ${CABIN.test(m.name) ? 'reflectedLight.indirectDiffuse += material.diffuseColor * (.05 + .15 * vAo);' : ''} reflectedLight.directDiffuse *= sun; reflectedLight.directSpecular *= sun; reflectedLight.indirectSpecular *= so;
     #ifdef USE_CLEARCOAT
       clearcoatSpecular *= so;
     #endif`); }; };
 
 const ctl = new THREE.OrbitControls(cam, cv);
-ctl.enableDamping = !calm; ctl.dampingFactor = .09; ctl.minDistance = .35; ctl.maxDistance = 14; ctl.maxPolarAngle = Math.PI * .53; ctl.enableZoom = false; ctl.autoRotateSpeed = .7;
+ctl.enableDamping = !calm; ctl.dampingFactor = .09; ctl.minDistance = .1; ctl.maxDistance = 14; ctl.maxPolarAngle = Math.PI * .53; ctl.enableZoom = false; ctl.autoRotateSpeed = .7;
 cv.addEventListener('pointerdown', () => { ctl.enableZoom = true; ctl.autoRotate = false; fly = null; }, true);   // the wheel zooms only after a click, so the page can still scroll
 cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ctl.enableZoom = false; });
 
@@ -154,11 +168,11 @@ function pack(root) {
   const hubs = {};
   for (const {wh, mat, list} of sets.values()) {
     let nv = 0, ni = 0; for (const o of list) { nv += o.geometry.attributes.position.count; ni += o.geometry.index.count; }
-    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), I = new Uint32Array(ni), A = new Uint8Array(nv).fill(255); let v = 0, q = 0;
+    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), I = new Uint32Array(ni), A = new Uint8Array(nv).fill(255), U = mat.map ? new Float32Array(nv * 2) : null; let v = 0, q = 0;
     for (const o of list) {
       const a = o.geometry.attributes.position.array, ix = o.geometry.index.array, w = wh ? null : V3().setFromMatrixPosition(o.matrixWorld);
       for (let i = 0; i < a.length; i += 3) { P[v * 3 + i] = a[i] + (w ? w.x : 0); P[v * 3 + i + 1] = a[i + 1] + (w ? w.y : 0); P[v * 3 + i + 2] = a[i + 2] + (w ? w.z : 0); }
-      N.set(o.geometry.attributes.normal.array, v * 3);
+      N.set(o.geometry.attributes.normal.array, v * 3); if (U && o.geometry.attributes.uv) U.set(o.geometry.attributes.uv.array, v * 2);
       const col = o.geometry.attributes.color; if (col) for (let i = 0; i < col.count; i++) A[v + i] = Math.min(1, col.getX(i)) * 255;
       for (let i = 0; i < ix.length; i++) I[q + i] = ix[i] + v;
       v += a.length / 3; q += ix.length; o.geometry.dispose();
@@ -168,7 +182,7 @@ function pack(root) {
       for (let i = 0; i < nv; i++) { const e = sum.get(id(i)) || [0, 0]; e[0] += A[i]; e[1]++; sum.set(id(i), e); }
       for (let i = 0; i < nv; i++) { const e = sum.get(id(i)); A[i] = e[0] / e[1]; }
     }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('ao', new THREE.BufferAttribute(A, 1, true)); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.setIndex(new THREE.BufferAttribute(I, 1));
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('ao', new THREE.BufferAttribute(A, 1, true)); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.setIndex(new THREE.BufferAttribute(I, 1)); if (U) geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
     const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; mat.side = THREE.FrontSide;
     if (mat.name === 'shadow') { m.material = floor; m.position.y = -.004; m.renderOrder = -1; out.add(m); continue; }
     shade(mat);
@@ -188,7 +202,9 @@ async function get(q) {
   const rd = r.body.getReader(), chunks = []; let n = 0;
   for (;;) { const {done, value} = await rd.read(); if (done) break; chunks.push(value); n += value.length; $('ltext').textContent = `${q === 'full' ? 'Загружаю подробную модель' : 'Загружаю модель'}: ${(n / 1e6).toFixed(1)} из ${(size / 1e6).toFixed(1)} МБ`; $('lbar').style.width = Math.min(100, n / size * 100) + '%'; }
   const b = new Uint8Array(n); let k = 0; for (const c of chunks) { b.set(c, k); k += c.length; }
-  return new Promise((ok, no) => new THREE.GLTFLoader().parse(b.buffer, '', g => ok(pack(g.scene)), no));
+  const loader = new THREE.GLTFLoader();                 // decode the wood picture straight from the file, without a blob address
+  loader.register(p => ({name: 'picture', loadTexture: i => { const im = p.json.images[p.json.textures[i].source]; return p.getDependency('bufferView', im.bufferView).then(d => createImageBitmap(new Blob([d], {type: im.mimeType}))).then(d => { const t = new THREE.CanvasTexture(d); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }).catch(() => null); }}));
+  return new Promise((ok, no) => loader.parse(b.buffer, '', g => ok(pack(g.scene)), no));
 }
 const store = {};
 async function use(q) {
@@ -213,11 +229,12 @@ const dimG = new THREE.Group(), tags = []; dimG.visible = false; scene.add(dimG)
 }
 
 // ---- camera
-function fit(v) { const a = cam.aspect; let f = v[3]; const r = v[0] === 'Размеры' ? 1.75 : 1.65; if (a < r && v[0] !== 'Салон') f = 2 * Math.atan(Math.tan(f * Math.PI / 360) * r / Math.max(a, .5)) * 180 / Math.PI; return Math.min(f, 74); }
+function fit(v) { const a = cam.aspect; let f = v[3]; const r = v[0] === 'Размеры' ? 1.75 : 1.65; if (a < r && v[0] !== 'Весь салон') f = 2 * Math.atan(Math.tan(f * Math.PI / 360) * r / Math.max(a, .5)) * 180 / Math.PI; return Math.min(f, 74); }
 let view = VIEWS[0];
 function go(v, now) {
   view = v; ctl.autoRotate = false; const to = {p: V3(...v[1]), t: V3(...v[2]), f: fit(v)};
-  document.querySelectorAll('#views button').forEach((b, i) => b.setAttribute('aria-pressed', VIEWS[i] === v));
+  const cab = VIEWS.indexOf(v) >= INSIDE; $('views').hidden = cab; $('inside').hidden = !cab; [...$('tabs').children].forEach((b, i) => b.setAttribute('aria-pressed', !!i === cab));
+  document.querySelectorAll('#views button, #inside button').forEach((b, i) => b.setAttribute('aria-pressed', VIEWS[i] === v));
   if (now || calm) { cam.position.copy(to.p); ctl.target.copy(to.t); cam.fov = to.f; cam.updateProjectionMatrix(); ctl.update(); touch(); return; }
   const s = new THREE.Spherical().setFromVector3(cam.position.clone().sub(ctl.target)), e = new THREE.Spherical().setFromVector3(to.p.clone().sub(to.t));
   let d = e.theta - s.theta; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
@@ -230,7 +247,8 @@ $('zin').onclick = () => zoom(.8); $('zout').onclick = () => zoom(1.25);
 
 // ---- buttons
 const btn = (box, text, on, id) => { const b = document.createElement('button'); b.textContent = text; b.setAttribute('aria-pressed', 'false'); if (id) b.id = id; b.onclick = () => on(b); $(box).append(b); return b; };
-VIEWS.forEach(v => btn('views', v[0], () => go(v)));
+btn('tabs', 'Снаружи', () => go(VIEWS[0])); btn('tabs', 'Внутри', () => go(VIEWS[INSIDE]));
+VIEWS.forEach((v, i) => btn(i < INSIDE ? 'views' : 'inside', v[0], () => go(v)));
 PAINTS.forEach(([n, c], i) => { const b = btn('paints', '', () => { paint = c; document.querySelectorAll('.sw').forEach(x => x.setAttribute('aria-pressed', x === b)); look(); }); b.className = 'sw'; b.style.setProperty('--c', c); b.title = n; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', !i); });
 const flip = (b, v) => b.setAttribute('aria-pressed', v);
 btn('modes', 'Размеры', b => { dims = !dims; flip(b, dims); dimG.visible = dims; if (dims) go(['Размеры', [6.6, 3.5, 4.1], [.35, .3, -.05], 28]); tags.forEach(t => t[0].hidden = !dims); touch(); });
