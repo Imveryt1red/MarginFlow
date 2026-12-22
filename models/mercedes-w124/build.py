@@ -7,7 +7,7 @@ import sys, os, time, pickle, hashlib
 from concurrent.futures import ProcessPoolExecutor
 import multiprocessing as mp
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-QUALITY = {'full': dict(h=19., ds=13., bevel=3, seg=1.0), 'draft': dict(h=30., ds=20., bevel=2, seg=.6), 'light': dict(h=72., ds=95., bevel=1, seg=.34, light=True)}
+QUALITY = {'full': dict(h=19., ds=13., bevel=3, seg=1.0), 'mid': dict(h=44., ds=26., bevel=1, seg=.5), 'draft': dict(h=30., ds=20., bevel=2, seg=.6), 'light': dict(h=72., ds=95., bevel=1, seg=.34, light=True)}
 CACHE = os.environ.get('W124_CACHE', '/tmp/w124-cache')
 BODY = ['fender', 'doors', 'side', 'hood_roof', 'lid', 'clad']
 COCKPIT = ['dash', 'instruments', 'console', 'controls']
