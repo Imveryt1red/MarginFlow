@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Mercedes W124 в 3D</title>
+<meta name="claude:search" content="Interactive 3D viewer of a Mercedes-Benz W124 sedan modelled from a dimensioned drawing. Turn and zoom the car, jump to the grille, headlamp, wheel, door frame, tail lamp, boot badge or cabin, change the paint colour, show the main dimensions or the mesh. Dark drafting-sheet look with a thin grid; a car configurator style model viewer in Russian.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500&family=Tektur:wght@500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#121214;--panel:#1a1a1d;--grid:#1e1e21;--line:#8f8e93;--ink:#e6e5e3;--soft:#a9a8ad;--amber:#e08a2c;--red:#a32431;--h:'Tektur','Arial Narrow',sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg) linear-gradient(var(--grid) 1px,transparent 1px) 0 0/100% 32px;color:var(--ink);font:16px/1.55 'Golos Text',system-ui,sans-serif;overflow-x:clip}
+body::before{content:'';position:fixed;inset:0;background:linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 100%;z-index:-1}
+h1,h2{font-family:var(--h);font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,4.4vw,46px)}
+h2{font-size:clamp(22px,2.6vw,30px)}
+p{margin:0;max-width:68ch}
+a{color:var(--ink);text-underline-offset:3px}
+button{font:500 15px/1 'Golos Text',system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid #3a3a3f;height:44px;padding:0 14px;cursor:pointer;border-radius:0}
+button:hover{border-color:var(--line)}
+button[aria-pressed=true]{background:var(--ink);color:#121214;border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+#app{display:grid;grid-template-rows:minmax(320px,1fr) auto;height:100%;min-height:600px}
+#stage{position:relative;overflow:hidden;border-bottom:1px solid var(--line)}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+#stage canvas:active{cursor:grabbing}
+#head{position:absolute;left:max(16px,2.4vw);right:84px;top:18px;pointer-events:none}
+#head p{color:var(--soft);margin-top:6px;font-size:15px}
+#zoom{position:absolute;right:max(16px,2.4vw);top:18px;display:grid;gap:8px}
+#zoom button{width:44px;padding:0;font-size:20px}
+#load{position:absolute;left:0;right:0;bottom:0;padding:0 max(16px,2.4vw) 14px;font-size:14px;color:var(--soft)}
+#load i{display:block;height:3px;margin-top:6px;background:var(--amber);width:0}
+.dim{position:absolute;left:0;top:0;font:500 15px/1 var(--h);background:var(--bg);padding:4px 7px;border:1px solid var(--line);white-space:nowrap;pointer-events:none;will-change:transform}
+#bar{display:grid;gap:12px 28px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);padding:14px max(16px,2.4vw) 16px;background:var(--bg)}
+.set{display:flex;flex-wrap:wrap;gap:8px;align-content:start}
+.set>span{flex:0 0 100%;color:var(--soft);font-size:14px}
+.sw{width:44px;padding:0;position:relative}
+.sw::after{content:'';position:absolute;inset:5px;background:var(--c)}
+.sw[aria-pressed=true]{background:var(--panel);box-shadow:0 0 0 2px var(--ink)}
+section{padding:clamp(32px,5vw,64px) max(16px,2.4vw);border-top:1px solid var(--line);background:var(--bg)}
+section>*{max-width:1240px;margin-inline:auto}
+#nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:24px;border:1px solid var(--line)}
+#nums div{padding:16px;border-left:1px solid var(--line)}
+#nums div:first-child{border-left:0}
+#nums b{display:block;font:600 clamp(26px,3.6vw,42px)/1 var(--h)}
+#nums span{color:var(--soft);font-size:15px}
+#nums em{font-style:normal;color:var(--amber);display:block;margin-top:8px;font-size:15px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px;margin-top:28px}
+.cols h3{font:500 18px/1.2 var(--h);margin:0 0 6px}
+.cols p{color:#cfced1}
+.src{margin-top:32px;color:var(--soft);font-size:15px}
+@media(max-width:760px){#bar{grid-template-columns:minmax(0,1fr)}#app{height:auto;min-height:0;grid-template-rows:min(62vh,520px) auto}#nums{grid-template-columns:repeat(2,minmax(0,1fr))}#nums div:nth-child(3){border-left:0}#nums div:nth-child(n+3){border-top:1px solid var(--line)}.cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main id="app">
+  <div id="stage">
+    <div id="head"><h1>Mercedes-Benz W124</h1><p id="info">Седан E 320 по размерам чертежа</p></div>
+    <div id="zoom"><button id="zin" aria-label="Приблизить">+</button><button id="zout" aria-label="Отдалить">−</button></div>
+    <div id="load" role="status"><span id="ltext">Загружаю модель</span><i id="lbar"></i></div>
+  </div>
+  <div id="bar">
+    <div class="set" id="views"><span>Показать</span></div>
+    <div>
+      <div class="set" id="paints"><span>Цвет кузова</span></div>
+      <div class="set" id="modes" style="margin-top:12px"><span>Режим</span></div>
+    </div>
+  </div>
+</main>
+<section>
+  <h2>Габариты совпадают с чертежом до 3 мм</h2>
+  <div id="nums"></div>
+  <div class="cols">
+    <div><h3>Форма кузова</h3><p>Габариты взяты с вашего листа, а изгибы панелей, линии дверей и остекления сняты с заводского чертежа W124 в четырёх проекциях.</p></div>
+    <div><h3>Колёса</h3><p>Шины 195/65 R15, колпаки с 13 прорезями и звездой, как на листе. Каждое колесо вращается вокруг своей оси.</p></div>
+    <div><h3>Расхождение на листе</h3><p>База подписана как 2831 мм, но на виде сбоку нарисована примерно на 3080 мм. Вид сзади сжат по ширине примерно на 13%. В модели верны подписанные числа.</p></div>
+    <div><h3>Отличия от листа</h3><p>Задние фонари скошены, как у настоящего W124, а на листе они прямоугольные. Дворник один, а не два: у этой машины он один.</p></div>
+  </div>
+  <p class="src">Источники: <a href="https://drawingdatabase.com/mercedes-benz-w124/">заводской чертёж W124</a>, <a href="https://www.auto-data.net/en/mercedes-benz-w124-300-e-190hp-12826">размеры 300 E на auto-data.net</a>. Работа любительская, с маркой Mercedes-Benz не связана.</p>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// car axes in the GLB: +X its left side, +Y up, +Z forward, metres
+const DIM = {L: 4868, W: 1786, H: 1425, B: 2831};
+const FILES = {light: ['w124-light.glb', 2202952], full: ['w124.glb', 14750460]};
+const VIEWS = [
+  ['Спереди', [3.6, 1.5, 4.9], [0, .56, .1], 28], ['Сзади', [3.5, 1.7, -5.1], [0, .58, -.2], 28], ['Сбоку', [8.7, .72, 0], [0, .66, 0], 28], ['Анфас', [0, .8, 8], [0, .68, 0], 20], ['Сверху', [.01, 9.2, 0], [0, 0, 0], 28],
+  ['Решётка', [.55, .95, 3.75], [0, .74, 2.2], 28], ['Фара', [1.75, .85, 3.2], [.66, .68, 2.2], 28], ['Колесо', [2.5, .5, 2.2], [.8, .34, 1.415], 28], ['Рамки дверей', [3.1, 1.45, 1.3], [.72, 1.02, -.15], 34],
+  ['Зеркало', [1.9, 1.3, 2.1], [.86, .98, .72], 26], ['Задний фонарь', [1.45, 1.05, -3.8], [.52, .74, -2.4], 28], ['Шильдик', [.62, 1.0, -3.5], [.26, .8, -2.4], 26], ['Салон', [-.05, 1.12, -.62], [.12, .86, 1.2], 62]];
+const PAINTS = [['Серый с чертежа', '#6b6a72'], ['Чёрный', '#0c0c0e'], ['Белый', '#d9d8d2'], ['Серебристый', '#a4a6ab'], ['Тёмно-синий', '#141f3a'], ['Тёмно-красный', '#4d0f18'], ['Тёмно-зелёный', '#14291f'], ['Бежевый', '#8d8069']];
+
+const stage = $('stage');
+const gl = new THREE.WebGLRenderer({antialias: true, alpha: true, powerPreference: 'high-performance'});
+gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+gl.outputEncoding = THREE.sRGBEncoding; gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05;
+stage.prepend(gl.domElement);
+const cv = gl.domElement; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Трёхмерная модель Mercedes-Benz W124');
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, 1, .05, 60);
+
+// studio: a dark room with long softboxes, turned into the reflection map
+{
+  const room = new THREE.Scene(), box = (w, h, d, x, y, z, v) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({color: new THREE.Color(v, v, v)})); m.position.set(x, y, z); room.add(m); };
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.MeshBasicMaterial({side: THREE.BackSide, vertexColors: true}));
+  const p = shell.geometry.attributes.position, c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const t = p.getY(i) / 20, v = t < 0 ? .05 : .16 + .30 * t; c.set([v, v, v * 1.06], i * 3); }
+  shell.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3)); room.add(shell);
+  box(3, .1, 11, 0, 9, 0, 9); box(.1, 2.4, 12, 11, 4.6, 0, 5); box(.1, 1.8, 12, -11, 5, 0, 3.6); box(9, 2, .1, 0, 4.6, 11, 4); box(9, 2, .1, 0, 4.6, -11, 4);
+  const pm = new THREE.PMREMGenerator(gl); scene.environment = pm.fromScene(room, .015).texture; pm.dispose();
+}
+const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(3, 7, 4); scene.add(key);
+
+// floor: a pool of light darkened by the shadow baked into the model file
+const floor = new THREE.ShaderMaterial({transparent: true, depthWrite: false,
+  vertexShader: 'attribute float ao; varying float a; varying vec2 p; void main(){ a = ao; p = position.xz / vec2(2.3, 3.9); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: 'varying float a; varying vec2 p; void main(){ float d = length(p), s = a * a; gl_FragColor = vec4(vec3(.27, .27, .285) * s, smoothstep(1., .2, d)); }'});
+// parts carry baked occlusion: it dims ambient light and reflections in gaps, arches and the cabin
+const shade = m => { m.vertexColors = false; if (/interior|leather|wood|dial/.test(m.name)) m.envMapIntensity = 3; m.onBeforeCompile = h => {
+  h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nattribute float ao; varying float vAo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAo = pow(ao, ' + (/interior|leather|wood|dial/.test(m.name) ? '.42' : '1.') + ');');
+  h.fragmentShader = h.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAo;').replace('#include <aomap_fragment>', `
+    float sun = smoothstep(.12, .6, vAo), nv = saturate(dot(geometry.normal, geometry.viewDir)), so = clamp(pow(nv + vAo, exp2(-16. * material.roughness - 1.)) - 1. + vAo, 0., 1.);
+    reflectedLight.indirectDiffuse *= vAo; reflectedLight.directDiffuse *= sun; reflectedLight.directSpecular *= sun; reflectedLight.indirectSpecular *= so;
+    #ifdef USE_CLEARCOAT
+      clearcoatSpecular *= so;
+    #endif`); }; };
+
+const ctl = new THREE.OrbitControls(cam, cv);
+ctl.enableDamping = !calm; ctl.dampingFactor = .09; ctl.minDistance = .35; ctl.maxDistance = 14; ctl.maxPolarAngle = Math.PI * .53; ctl.enableZoom = false; ctl.autoRotateSpeed = .7;
+cv.addEventListener('pointerdown', () => { ctl.enableZoom = true; ctl.autoRotate = false; fly = null; }, true);   // the wheel zooms only after a click, so the page can still scroll
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ctl.enableZoom = false; });
+
+let car = null, fly = null, dirty = true, spin = false, paint = PAINTS[0][1], mesh = false, dims = false, quality = 'light';
+const wheels = [], mats = {}, touch = () => { dirty = true; };
+ctl.addEventListener('change', touch);
+
+// ---- model: merge the parts of a group by material, so hundreds of parts become a few dozen draw calls
+function pack(root) {
+  root.updateMatrixWorld(true);
+  const out = new THREE.Group(), sets = new Map(); let tris = 0, parts = 0; wheels.length = 0;
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    if (o.name !== 'GroundShadow') { parts++; tris += o.geometry.index.count / 3; }
+    let g = o; while (g && !/^grp_/.test(g.name)) g = g.parent;
+    const wh = g && /wheel/.test(g.name) ? g : null, k = (wh ? wh.name : '') + '|' + o.material.name;
+    if (!sets.has(k)) sets.set(k, {wh, mat: o.material, list: []});
+    sets.get(k).list.push(o);
+  });
+  const hubs = {};
+  for (const {wh, mat, list} of sets.values()) {
+    let nv = 0, ni = 0; for (const o of list) { nv += o.geometry.attributes.position.count; ni += o.geometry.index.count; }
+    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), I = new Uint32Array(ni), A = new Uint8Array(nv).fill(255); let v = 0, q = 0;
+    for (const o of list) {
+      const a = o.geometry.attributes.position.array, ix = o.geometry.index.array, w = wh ? null : V3().setFromMatrixPosition(o.matrixWorld);
+      for (let i = 0; i < a.length; i += 3) { P[v * 3 + i] = a[i] + (w ? w.x : 0); P[v * 3 + i + 1] = a[i + 1] + (w ? w.y : 0); P[v * 3 + i + 2] = a[i + 2] + (w ? w.z : 0); }
+      N.set(o.geometry.attributes.normal.array, v * 3);
+      const col = o.geometry.attributes.color; if (col) for (let i = 0; i < col.count; i++) A[v + i] = Math.min(1, col.getX(i)) * 255;
+      for (let i = 0; i < ix.length; i++) I[q + i] = ix[i] + v;
+      v += a.length / 3; q += ix.length; o.geometry.dispose();
+    }
+    if (wh) {                               // a turning wheel needs shade that is the same all round
+      const sum = new Map(), id = i => Math.round(P[i * 3] * 200) * 1000 + Math.round(Math.hypot(P[i * 3 + 1], P[i * 3 + 2]) * 200);
+      for (let i = 0; i < nv; i++) { const e = sum.get(id(i)) || [0, 0]; e[0] += A[i]; e[1]++; sum.set(id(i), e); }
+      for (let i = 0; i < nv; i++) { const e = sum.get(id(i)); A[i] = e[0] / e[1]; }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('ao', new THREE.BufferAttribute(A, 1, true)); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.setIndex(new THREE.BufferAttribute(I, 1));
+    const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; mat.side = THREE.FrontSide;
+    if (mat.name === 'shadow') { m.material = floor; m.position.y = -.004; m.renderOrder = -1; out.add(m); continue; }
+    shade(mat);
+    if (mat.transparent) { mat.depthWrite = false; m.renderOrder = 2; }
+    if (wh) { if (!hubs[wh.name]) { const h = hubs[wh.name] = new THREE.Group(); h.position.setFromMatrixPosition(wh.matrixWorld); out.add(h); wheels.push(h); } hubs[wh.name].add(m); } else out.add(m);
+  }
+  out.userData = {tris, parts}; return out;
+}
+function look() {
+  const m = mats.paint; if (m) { m.color.set(paint).convertSRGBToLinear(); m.metalness = paint === '#d9d8d2' ? .05 : .5; m.roughness = .33; }
+  for (const k in mats) mats[k].wireframe = mesh && !mats[k].transparent;
+  scene.traverse(o => { if (o.isMesh && o.material.name === 'glass') o.visible = !mesh; });
+  touch();
+}
+async function get(q) {
+  const [url, size] = FILES[q], r = await fetch(url); if (!r.ok) throw new Error(r.status);
+  const rd = r.body.getReader(), chunks = []; let n = 0;
+  for (;;) { const {done, value} = await rd.read(); if (done) break; chunks.push(value); n += value.length; $('ltext').textContent = `${q === 'full' ? 'Загружаю подробную модель' : 'Загружаю модель'}: ${(n / 1e6).toFixed(1)} из ${(size / 1e6).toFixed(1)} МБ`; $('lbar').style.width = Math.min(100, n / size * 100) + '%'; }
+  const b = new Uint8Array(n); let k = 0; for (const c of chunks) { b.set(c, k); k += c.length; }
+  return new Promise((ok, no) => new THREE.GLTFLoader().parse(b.buffer, '', g => ok(pack(g.scene)), no));
+}
+const store = {};
+async function use(q) {
+  quality = q; $('load').hidden = false;
+  try { store[q] = store[q] || await get(q); } catch (e) { $('ltext').textContent = 'Не удалось загрузить модель. Обновите страницу.'; return; }
+  if (quality !== q) return;
+  if (car) scene.remove(car);
+  car = store[q]; scene.add(car); wheels.length = 0; car.children.forEach(o => o.isGroup && wheels.push(o));
+  car.traverse(o => { if (o.isMesh) mats[o.material.name] = o.material; }); look();
+  $('info').textContent = `Седан E 320 по размерам чертежа, ${Math.round(car.userData.tris / 1000)} тысяч треугольников`;
+  $('load').hidden = true; $('m-full').setAttribute('aria-pressed', q === 'full');
+}
+
+// ---- dimension lines
+const dimG = new THREE.Group(), tags = []; dimG.visible = false; scene.add(dimG);
+{
+  const mm = v => v / 1000, L = DIM.L, zf = mm(L / 2) + .0, mid = (815 * (L - DIM.B) / (4740 - 2800) + DIM.B / 2) / 1000, z0 = mid, z1 = mid - mm(L), h = mm(DIM.H), w = mm(DIM.W) / 2, b = mm(DIM.B) / 2, pt = [];
+  const line = (a, c, tick, text, at = .5) => { pt.push(a, c); for (const e of [a, c]) pt.push(e.clone().add(tick), e.clone().sub(tick)); const el = document.createElement('div'); el.className = 'dim'; el.textContent = text; el.hidden = true; stage.append(el); tags.push([el, a.clone().lerp(c, at)]); };
+  line(V3(1.75, 0, z0), V3(1.75, 0, z1), V3(.08, 0, 0), 'Длина ' + DIM.L + ' мм', .62); line(V3(1.25, 0, b), V3(1.25, 0, -b), V3(.08, 0, 0), 'База ' + DIM.B + ' мм', .3);
+  line(V3(-w, 0, z0 + .35), V3(w, 0, z0 + .35), V3(0, 0, .08), 'Ширина ' + DIM.W + ' мм'); line(V3(w + .1, 0, z1 - .15), V3(w + .1, h, z1 - .15), V3(.08, 0, 0), 'Высота ' + DIM.H + ' мм');
+  dimG.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pt), new THREE.LineBasicMaterial({color: 0xe08a2c})));
+}
+
+// ---- camera
+function fit(v) { const a = cam.aspect; let f = v[3]; const r = v[0] === 'Размеры' ? 1.75 : 1.65; if (a < r && v[0] !== 'Салон') f = 2 * Math.atan(Math.tan(f * Math.PI / 360) * r / Math.max(a, .5)) * 180 / Math.PI; return Math.min(f, 74); }
+let view = VIEWS[0];
+function go(v, now) {
+  view = v; ctl.autoRotate = false; const to = {p: V3(...v[1]), t: V3(...v[2]), f: fit(v)};
+  document.querySelectorAll('#views button').forEach((b, i) => b.setAttribute('aria-pressed', VIEWS[i] === v));
+  if (now || calm) { cam.position.copy(to.p); ctl.target.copy(to.t); cam.fov = to.f; cam.updateProjectionMatrix(); ctl.update(); touch(); return; }
+  const s = new THREE.Spherical().setFromVector3(cam.position.clone().sub(ctl.target)), e = new THREE.Spherical().setFromVector3(to.p.clone().sub(to.t));
+  let d = e.theta - s.theta; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+  fly = {s, e, d, t0: ctl.target.clone(), t1: to.t, f0: cam.fov, f1: to.f, at: performance.now()};
+}
+function size() { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; gl.setSize(w, h, false); cam.aspect = w / h; cam.fov = fit(view); cam.updateProjectionMatrix(); touch(); }
+const watch = new ResizeObserver(size); watch.observe(stage);
+const zoom = k => { fly = null; ctl.autoRotate = false; const d = cam.position.clone().sub(ctl.target); d.setLength(Math.min(ctl.maxDistance, Math.max(ctl.minDistance, d.length() * k))); cam.position.copy(ctl.target).add(d); touch(); };
+$('zin').onclick = () => zoom(.8); $('zout').onclick = () => zoom(1.25);
+
+// ---- buttons
+const btn = (box, text, on, id) => { const b = document.createElement('button'); b.textContent = text; b.setAttribute('aria-pressed', 'false'); if (id) b.id = id; b.onclick = () => on(b); $(box).append(b); return b; };
+VIEWS.forEach(v => btn('views', v[0], () => go(v)));
+PAINTS.forEach(([n, c], i) => { const b = btn('paints', '', () => { paint = c; document.querySelectorAll('.sw').forEach(x => x.setAttribute('aria-pressed', x === b)); look(); }); b.className = 'sw'; b.style.setProperty('--c', c); b.title = n; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', !i); });
+const flip = (b, v) => b.setAttribute('aria-pressed', v);
+btn('modes', 'Размеры', b => { dims = !dims; flip(b, dims); dimG.visible = dims; if (dims) go(['Размеры', [6.6, 3.5, 4.1], [.35, .3, -.05], 28]); tags.forEach(t => t[0].hidden = !dims); touch(); });
+let before = 'light';
+btn('modes', 'Сетка', b => { mesh = !mesh; flip(b, mesh); if (mesh) { before = quality; use('light'); } else use(before); });   // the light model has a mesh one can read
+btn('modes', 'Крутить колёса', b => { spin = !spin; flip(b, spin); touch(); });
+btn('modes', 'Подробная', b => use(quality === 'full' ? 'light' : 'full'), 'm-full');
+$('nums').innerHTML = [['Длина', DIM.L, '+3'], ['Ширина', DIM.W, '+1'], ['Высота', DIM.H, '+1'], ['Колёсная база', DIM.B, '0']].map(([n, v, d]) => `<div><span>${n}</span><b>${v}</b><em>${d === '0' ? 'точно' : 'в модели ' + d + ' мм'}</em></div>`).join('');
+
+let last = 0; const tmp = V3();
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (fly) {
+    let k = Math.min(1, (now - fly.at) / 1100); const e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2, L = (a, b) => a + (b - a) * e;
+    ctl.target.lerpVectors(fly.t0, fly.t1, e); cam.fov = L(fly.f0, fly.f1); cam.updateProjectionMatrix();
+    const mid = Math.sin(Math.PI * e) * Math.min(1, Math.abs(fly.d) / 2) * 1.5;     // pull back on long turns, so the camera does not cut through the car
+    cam.position.setFromSpherical(new THREE.Spherical(L(fly.s.radius, fly.e.radius) + mid, L(fly.s.phi, fly.e.phi), fly.s.theta + fly.d * e)).add(ctl.target);
+    if (k === 1) fly = null; dirty = true;
+  }
+  if (spin) { wheels.forEach(w => w.rotation.x += dt * 2.4); dirty = true; }
+  ctl.update();
+  if (!dirty) return; dirty = false;
+  gl.render(scene, cam);
+  if (dims) { const w = stage.clientWidth, h = stage.clientHeight; for (const [el, p] of tags) { tmp.copy(p).project(cam); const x = (tmp.x + 1) / 2 * w, y = (1 - tmp.y) / 2 * h; el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`; el.style.visibility = tmp.z < 1 && x > 40 && x < w - 40 && y > 10 && y < h - 10 ? 'visible' : 'hidden'; } }
+}
+size(); go(VIEWS[0], true); ctl.autoRotate = !calm; requestAnimationFrame(tick);
+use('light').then(() => { const slow = navigator.connection && (navigator.connection.saveData || /2g|3g/.test(navigator.connection.effectiveType || '')); if (car && !slow) use('full'); });
+}
+</script>
+</body>
+</html>
