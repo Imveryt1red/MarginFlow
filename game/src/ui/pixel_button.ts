@@ -1,8 +1,9 @@
 import Phaser from 'phaser'
-import { textWidth, type Brush } from '../core/brush'
-import { Pal } from '../core/pal'
-import { Panel } from '../core/panel'
-import type { ActionId, ButtonInfo } from './button_sets'
+import { textWidth, type Brush } from '../core/brush.ts'
+import { Pal } from '../core/pal.ts'
+import { Panel } from '../core/panel.ts'
+import type { ActionId } from '../rules/types.ts'
+import type { ButtonInfo } from './button_sets.ts'
 
 const PRESS_SHIFT = 3
 

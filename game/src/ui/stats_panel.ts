@@ -1,22 +1,12 @@
 import type Phaser from 'phaser'
-import type { Brush } from '../core/brush'
-import { Pal, type BarColors } from '../core/pal'
-import { Panel } from '../core/panel'
-
-export interface Stats {
-  health: number
-  stamina: number
-  radiation: number
-  hunger: number
-  money: number
-  ammo: number
-  day: number
-}
+import type { Brush } from '../core/brush.ts'
+import { Pal, type BarColors } from '../core/pal.ts'
+import { Panel } from '../core/panel.ts'
+import type { Stats } from '../rules/types.ts'
 
 const COLUMNS = [5, 138]
 const ROWS = [4, 23]
 const COLUMN_WIDTH = 127
-const LIMIT = 100
 
 /** Характеристики, 270x64: четыре полоски и три счётчика. */
 export class StatsPanel extends Panel {
@@ -35,22 +25,22 @@ export class StatsPanel extends Panel {
     brush.box('panel', 0, 0, this.width, this.height)
     const s = this.stats
     if (!s) return
-    this.bar(brush, 0, 0, 'health', s.health, Pal.health)
-    this.bar(brush, 1, 0, 'stamina', s.stamina, Pal.stamina)
-    this.bar(brush, 0, 1, 'radiation', s.radiation, Pal.radiation)
-    this.bar(brush, 1, 1, 'hunger', s.hunger, Pal.hunger)
+    this.bar(brush, 0, 0, 'health', s.health, s.healthMax, Pal.health)
+    this.bar(brush, 1, 0, 'stamina', s.stamina, s.staminaMax, Pal.stamina)
+    this.bar(brush, 0, 1, 'radiation', s.radiation, 100, Pal.radiation)
+    this.bar(brush, 1, 1, 'hunger', s.hunger, 100, Pal.hunger)
     this.counter(brush, 5, 92, 'money', String(s.money))
     this.counter(brush, 100, 70, 'ammo', String(s.ammo))
     this.counter(brush, 173, 92, 'day', `День ${s.day}`)
   }
 
-  private bar(brush: Brush, column: number, row: number, name: string, value: number, colors: BarColors): void {
+  private bar(brush: Brush, column: number, row: number, name: string, value: number, limit: number, colors: BarColors): void {
     const x = COLUMNS[column]
     const y = ROWS[row]
     const width = COLUMN_WIDTH - 19 - 37
     brush.icon(`stat_${name}`, x, y)
-    brush.bar(x + 19, y + 3, width, 11, value / LIMIT, colors)
-    brush.text(x + 19 + width + 3, y + 5, `${value}/${LIMIT}`, Pal.text, 36)
+    brush.bar(x + 19, y + 3, width, 11, value / limit, colors)
+    brush.text(x + 19 + width + 3, y + 5, `${value}/${limit}`, Pal.text, 36)
   }
 
   private counter(brush: Brush, x: number, width: number, name: string, label: string): void {

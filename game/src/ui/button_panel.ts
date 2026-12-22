@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
-import type { ButtonInfo } from './button_sets'
-import { PixelButton, type ButtonEvents } from './pixel_button'
+import type { ButtonInfo } from './button_sets.ts'
+import { PixelButton, type ButtonEvents } from './pixel_button.ts'
 
 const PLACES = [[4, 4], [137, 4], [4, 54], [137, 54]]
 

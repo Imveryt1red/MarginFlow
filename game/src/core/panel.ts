@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { Brush } from './brush'
+import { Brush } from './brush.ts'
 
 let count = 0
 

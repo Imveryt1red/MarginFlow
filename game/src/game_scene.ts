@@ -1,16 +1,17 @@
 import Phaser from 'phaser'
-import { registerTextures } from './core/art'
-import { ButtonPanel } from './ui/button_panel'
-import { buttonsFor, type ActionId, type Blocked, type StateName } from './ui/button_sets'
-import { LogPanel } from './ui/log_panel'
-import { StatsPanel } from './ui/stats_panel'
-import { AnomalyView, type AnomalyData } from './views/anomaly_view'
-import { BaseView } from './views/base_view'
-import { CombatView, type CombatData } from './views/combat_view'
-import { DetectorView, type DetectorData } from './views/detector_view'
-import type { GameView } from './views/game_view'
-import { ListView, type ListData } from './views/list_view'
-import { LocationView, type LocationData } from './views/location_view'
+import { registerTextures } from './core/art.ts'
+import { ButtonPanel } from './ui/button_panel.ts'
+import type { ActionId, Blocked, ListData, StateName } from './rules/types.ts'
+import { buttonsFor } from './ui/button_sets.ts'
+import { LogPanel } from './ui/log_panel.ts'
+import { StatsPanel } from './ui/stats_panel.ts'
+import { AnomalyView, type AnomalyData } from './views/anomaly_view.ts'
+import { BaseView } from './views/base_view.ts'
+import { CombatView, type CombatData } from './views/combat_view.ts'
+import { DetectorView, type DetectorData } from './views/detector_view.ts'
+import type { GameView } from './views/game_view.ts'
+import { ListView } from './views/list_view.ts'
+import { LocationView, type LocationData } from './views/location_view.ts'
 
 export const WIDTH = 270
 export const HEIGHT = 480
@@ -30,7 +31,7 @@ export interface ViewData {
   list: ListData
 }
 
-const VIEWS: { [S in StateName]: new (scene: Phaser.Scene, data: ViewData[S]) => GameView } = {
+const VIEWS: { [S in StateName]: new (scene: Phaser.Scene, data: ViewData[S]) => GameView<ViewData[S]> } = {
   location: LocationView,
   detector: DetectorView,
   anomaly: AnomalyView,
@@ -47,6 +48,9 @@ export class GameScene extends Phaser.Scene {
   buttons!: ButtonPanel
   /** Сюда приходят нажатия доступных кнопок. */
   onAction: (id: ActionId) => void = () => {}
+  /** Нажата затемнённая кнопка: почему она недоступна. */
+  onDenied: (reason: string) => void = () => {}
+  private shown?: StateName
 
   constructor(private readonly onReady: (scene: GameScene) => void) {
     super('game')
@@ -58,7 +62,7 @@ export class GameScene extends Phaser.Scene {
     this.journal = this.add.existing(new LogPanel(this, LOG_Y))
     this.buttons = new ButtonPanel(this, BUTTONS_Y, {
       pressed: (id) => this.onAction(id),
-      denied: (reason) => this.journal.write({ text: reason }),
+      denied: (reason) => this.onDenied(reason),
     })
     this.onReady(this)
   }
@@ -68,14 +72,16 @@ export class GameScene extends Phaser.Scene {
     this.journal.tick(delta)
   }
 
-  showState<S extends StateName>(state: S, data: ViewData[S], blocked?: Blocked): void {
-    this.showView(new VIEWS[state](this, data), state, blocked)
-  }
-
-  showView(view: GameView, state: StateName, blocked?: Blocked): void {
-    this.view?.destroy()
-    this.view = this.add.existing(view)
-    this.children.sendToBack(view)
+  /** Обновляет текущий экран, а при смене состояния открывает новый. */
+  showState<S extends StateName>(state: S, data: ViewData[S], blocked: Blocked): void {
+    if (this.view && this.shown === state) {
+      this.view.refresh(data)
+    } else {
+      this.view?.destroy()
+      this.view = this.add.existing(new VIEWS[state](this, data))
+      this.children.sendToBack(this.view)
+      this.shown = state
+    }
     this.buttons.setButtons(buttonsFor(state, blocked))
   }
 }

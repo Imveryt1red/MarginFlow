@@ -1,9 +1,9 @@
 import Phaser from 'phaser'
-import { Actor } from '../core/actor'
-import { Pal } from '../core/pal'
-import type { ActionId } from '../ui/button_sets'
-import { GameView, GROUND } from './game_view'
-import { ViewPlate } from './view_plate'
+import { Actor } from '../core/actor.ts'
+import { Pal } from '../core/pal.ts'
+import type { Fx } from '../rules/types.ts'
+import { GameView, GROUND } from './game_view.ts'
+import { ViewPlate } from './view_plate.ts'
 
 export interface CombatData {
   background: string
@@ -14,51 +14,69 @@ export interface CombatData {
   /** Особенность врага. */
   trait: string
   /** Враг готовит сильный удар. */
-  warning?: boolean
+  warning: boolean
 }
 
 const HERO_X = 74
 const ENEMY_X = 190
+const BLOW_MS = 600
 
 /** Бой: герой слева, враг справа, табличка врага сверху. */
-export class CombatView extends GameView {
-  private readonly hero: Actor
+export class CombatView extends GameView<CombatData> {
+  protected override readonly hero: Actor
   private readonly enemy: Actor
-  private busy = false
+  private readonly alert: Phaser.GameObjects.Image
+  private readonly plate: ViewPlate
 
-  constructor(scene: Phaser.Scene, data: CombatData) {
+  constructor(scene: Phaser.Scene, private info: CombatData) {
     super(scene)
-    this.backdrop(data.background)
-    this.enemy = new Actor(scene, ENEMY_X, GROUND, data.enemy)
+    this.backdrop(info.background)
+    this.enemy = new Actor(scene, ENEMY_X, GROUND, info.enemy)
     this.hero = new Actor(scene, HERO_X, GROUND, 'hero')
-    const alert = new Phaser.GameObjects.Image(scene, ENEMY_X - 8, GROUND - this.enemy.size - 18, 'icons/btn_alert')
-    this.add([
-      this.enemy, this.hero, alert.setOrigin(0).setVisible(data.warning ?? false),
-      new ViewPlate(scene, {
-        title: data.title, right: `${data.health}/${data.healthMax}`, ratio: data.health / data.healthMax,
-        colors: Pal.health, note: data.trait,
-      }),
-    ])
+    this.alert = new Phaser.GameObjects.Image(scene, ENEMY_X - 8, GROUND - this.enemy.size - 18, 'icons/btn_alert').setOrigin(0)
+    this.plate = new ViewPlate(scene, { title: '' })
+    this.add([this.enemy, this.hero, this.alert, this.plate])
+    this.refresh(info)
   }
 
-  override react(action: ActionId): void {
-    if (this.busy) return
-    if (action === 'attack') this.strike(this.hero, this.enemy, false)
-    if (action === 'defend') this.strike(this.enemy, this.hero, true)
-    if (action === 'medkit') this.effect('sparkle', this.hero.x, this.hero.y - 4, 7)
+  refresh(info: CombatData): void {
+    this.info = info
+    this.alert.setVisible(info.warning)
+    this.showFoe(info.health)
   }
 
-  private strike(attacker: Actor, target: Actor, blocked: boolean): void {
-    this.busy = true
+  override showFoe(health: number): void {
+    const { title, healthMax, trait } = this.info
+    this.plate.show({ title, right: `${health}/${healthMax}`, ratio: health / healthMax, colors: Pal.health, note: trait })
+  }
+
+  override play(fx: Fx): number {
+    switch (fx) {
+      case 'hit': return this.blow(this.hero, this.enemy, 'hurt')
+      case 'miss': return this.blow(this.hero, this.enemy)
+      case 'enemy_hits': return this.blow(this.enemy, this.hero, 'hurt')
+      case 'enemy_blocked': return this.blow(this.enemy, this.hero, 'shield')
+      case 'enemy_misses': return this.blow(this.enemy, this.hero)
+      case 'guard':
+        this.effect('shield', this.hero.x + 10, this.hero.y, 9)
+        return 300
+      case 'enemy_dies':
+        this.alert.setVisible(false)
+        this.enemy.act('death')
+        return 1000
+      default: return super.play(fx)
+    }
+  }
+
+  /** Замах, а через миг его итог: рана, щит или промах. */
+  private blow(attacker: Actor, target: Actor, result?: 'hurt' | 'shield'): number {
     attacker.act('attack')
-    this.later(250, () => {
-      if (blocked) {
-        this.effect('shield', target.x + 10, target.y, 9)
-      } else {
-        target.act('hurt')
-        this.effect('hit', target.x, target.y - Math.min(target.size / 2, 26) + 16)
-      }
+    this.later(220, () => {
+      if (result === 'shield') this.effect('shield', target.x + 10, target.y, 9)
+      if (result !== 'hurt') return
+      target.act('hurt')
+      this.effect('hit', target.x, target.y - Math.min(target.size / 2, 26) + 16)
     })
-    this.later(600, () => { this.busy = false })
+    return BLOW_MS
   }
 }

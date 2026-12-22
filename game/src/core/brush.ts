@@ -1,7 +1,7 @@
 /** Рисование интерфейса целыми пикселями: шрифт, перенос строк, рамки, иконки, полоски. */
 import font from '../../assets/font/polustanok.json'
-import { image } from './art'
-import { Pal, type BarColors } from './pal'
+import { image } from './art.ts'
+import { Pal, type BarColors } from './pal.ts'
 
 /** x, y, ширина, высота, сдвиг сверху, шаг. */
 type Glyph = [number, number, number, number, number, number]

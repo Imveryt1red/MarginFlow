@@ -1,8 +1,8 @@
 /** Смысловые имена цветов. Все значения берутся из palette/palette.json. */
 import palette from '../../palette/palette.json'
+import type { Tone } from '../rules/types.ts'
 
 export type Family = keyof typeof palette
-export type Tone = 'good' | 'bad' | 'warn' | 'info'
 /** Полоска: блик, основной цвет, тень. */
 export type BarColors = readonly [string, string, string]
 

@@ -1,9 +1,9 @@
 import Phaser from 'phaser'
-import { loadArt } from './core/art'
-import { keepWholePixels } from './core/fit'
-import { Pal } from './core/pal'
-import { DemoController } from './demo/demo_controller'
-import { GameScene, HEIGHT, WIDTH } from './game_scene'
+import { loadArt } from './core/art.ts'
+import { keepWholePixels } from './core/fit.ts'
+import { Pal } from './core/pal.ts'
+import { GameScene, HEIGHT, WIDTH } from './game_scene.ts'
+import { Controller } from './play/controller.ts'
 
 await loadArt()
 
@@ -18,6 +18,7 @@ const game = new Phaser.Game({
   audio: { noAudio: true },
   disableContextMenu: true,
   banner: false,
-  scene: new GameScene((scene) => new DemoController(scene)),
+  // Через имя zatishye игрой управляет tests/screens.mjs.
+  scene: new GameScene((scene) => Object.assign(window, { zatishye: new Controller(scene) })),
 })
 game.events.once(Phaser.Core.Events.READY, () => keepWholePixels(game))

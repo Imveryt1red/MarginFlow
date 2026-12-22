@@ -1,12 +1,15 @@
 {
   "name": "zatishye",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
+    "test": "tsc -p tests && node --test tests/*.test.ts",
     "test:screens": "node tests/screens.mjs",
     "test:palette": "python3 tools/check_palette.py"
   },
@@ -14,6 +17,7 @@
     "phaser": "^4.3.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vite-plugin-singlefile": "^2.3.4"

@@ -1,8 +1,8 @@
 import type Phaser from 'phaser'
-import { Actor } from '../core/actor'
-import type { ActionId } from '../ui/button_sets'
-import { GameView, GROUND } from './game_view'
-import { ViewPlate } from './view_plate'
+import { Actor } from '../core/actor.ts'
+import type { Fx } from '../rules/types.ts'
+import { GameView, GROUND } from './game_view.ts'
+import { ViewPlate, type PlateInfo } from './view_plate.ts'
 
 export interface LocationData {
   background: string
@@ -13,27 +13,37 @@ export interface LocationData {
 
 const LEFT = 78
 const RIGHT = 200
+const STEP = 44
+const WALK_MS = 650
 
 /** Локация: фон, герой и табличка с названием и разведанностью. */
-export class LocationView extends GameView {
-  private readonly hero: Actor
+export class LocationView extends GameView<LocationData> {
+  protected override readonly hero: Actor
+  private readonly plate: ViewPlate
 
   constructor(scene: Phaser.Scene, data: LocationData) {
     super(scene)
     this.backdrop(data.background)
     this.hero = new Actor(scene, LEFT, GROUND, 'hero')
-    this.add([this.hero, new ViewPlate(scene, {
-      title: data.title, right: `Разведано ${data.progress}%`, ratio: data.progress / 100,
-    })])
+    this.plate = new ViewPlate(scene, plateOf(data))
+    this.add([this.hero, this.plate])
   }
 
-  override react(action: ActionId): void {
-    if (action !== 'explore') return
-    let target = this.hero.x + 44
+  refresh(data: LocationData): void {
+    this.plate.show(plateOf(data))
+  }
+
+  override play(fx: Fx): number {
+    if (fx !== 'walk') return super.play(fx)
+    let target = this.hero.x + STEP
     if (target > RIGHT) {
-      this.hero.x = LEFT - 40
+      this.hero.x = LEFT - STEP
       target = LEFT
     }
-    this.hero.walkTo(target, 900)
+    this.hero.walkTo(target, WALK_MS)
+    return WALK_MS
   }
 }
+
+const plateOf = ({ title, progress }: LocationData): PlateInfo =>
+  ({ title, right: `Разведано ${progress}%`, ratio: progress / 100 })

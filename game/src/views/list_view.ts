@@ -1,32 +1,10 @@
 import type Phaser from 'phaser'
-import { Actor } from '../core/actor'
-import { CAP, overflows, textWidth, wrap, type Brush } from '../core/brush'
-import { Pal, TONES, type Tone } from '../core/pal'
-import { Panel } from '../core/panel'
-import type { ActionId } from '../ui/button_sets'
-import { GameView } from './game_view'
-
-export interface ListRow {
-  icon?: string
-  name: string
-  right?: string
-  /** Показать жетон рядом с числом справа. */
-  price?: boolean
-  info: string
-  change?: [string, Tone][]
-}
-
-export interface ListData {
-  title: string
-  subtitle: string
-  portrait: string
-  /** Жетоны торговца. */
-  money?: number
-  /** Реплика собеседника над строками. */
-  intro?: string
-  rows: ListRow[]
-  selected?: number
-}
+import { Actor } from '../core/actor.ts'
+import { CAP, overflows, textWidth, wrap, type Brush } from '../core/brush.ts'
+import { Pal, TONES } from '../core/pal.ts'
+import { Panel } from '../core/panel.ts'
+import type { ListData, ListRow } from '../rules/types.ts'
+import { GameView } from './game_view.ts'
 
 const ROW_HEIGHT = 19
 const HEADER = 50
@@ -34,58 +12,53 @@ const FOOTER = 56
 const MARGIN = 8
 
 /** Список: торговля, инвентарь, разговор. Строки листаются кнопками. */
-export class ListView extends GameView {
+export class ListView extends GameView<ListData> {
   private readonly window: ListWindow
+  private readonly portrait: Actor
 
-  constructor(scene: Phaser.Scene, data: ListData) {
+  constructor(scene: Phaser.Scene, private shown: ListData) {
     super(scene)
-    this.window = new ListWindow(scene, data)
-    this.add([this.window, new Actor(scene, 27, 43, data.portrait)])
+    this.window = new ListWindow(scene, shown)
+    this.portrait = new Actor(scene, 27, 43, shown.portrait)
+    this.add([this.window, this.portrait])
   }
 
-  get rowCount(): number {
-    return this.window.list.rows.length
-  }
-
-  override react(action: ActionId): void {
-    if (action === 'next') this.window.step(1)
-    if (action === 'prev') this.window.step(-1)
+  refresh(list: ListData): void {
+    if (list.portrait !== this.shown.portrait) this.portrait.setActor(list.portrait)
+    this.shown = list
+    this.window.show(list)
   }
 }
 
 class ListWindow extends Panel {
-  private index: number
-
-  constructor(scene: Phaser.Scene, readonly list: ListData) {
+  constructor(scene: Phaser.Scene, private list: ListData) {
     super(scene, 0, 0, 270, 240)
-    this.index = list.selected ?? 0
     this.redraw()
   }
 
-  step(delta: number): void {
-    const count = this.list.rows.length
-    this.index = (this.index + delta + count) % count
+  show(list: ListData): void {
+    this.list = list
     this.redraw()
   }
 
   protected paint(brush: Brush): void {
-    const { rows } = this.list
+    const { rows, selected } = this.list
     brush.box('window', 0, 0, this.width, this.height)
     const top = this.header(brush)
     const bottom = this.height - FOOTER - MARGIN
     const shown = Math.min(Math.floor((bottom - top) / ROW_HEIGHT), rows.length)
-    const first = Math.max(0, Math.min(this.index - Math.floor(shown / 2), rows.length - shown))
-    for (let i = 0; i < shown; i++) this.row(brush, rows[first + i], top + i * ROW_HEIGHT, first + i === this.index)
-    this.footer(brush, rows[this.index], bottom)
+    const first = Math.max(0, Math.min(selected - Math.floor(shown / 2), rows.length - shown))
+    for (let i = 0; i < shown; i++) this.row(brush, rows[first + i], top + i * ROW_HEIGHT, first + i === selected)
+    this.footer(brush, rows[selected], bottom)
   }
 
   /** Возвращает, где начинаются строки. */
   private header(brush: Brush): number {
-    const { title, subtitle, money, intro, rows } = this.list
+    const { title, subtitle, money, intro, rows, selected } = this.list
     const x = MARGIN + 44
     const right = this.width - 14
     brush.box('inset', MARGIN, 7, 38, 38)
-    const number = brush.textRight(right, 13, `${this.index + 1}/${rows.length}`, Pal.textOld)
+    const number = brush.textRight(right, 13, `${selected + 1}/${rows.length}`, Pal.textOld)
     brush.text(x, 13, title, Pal.accent, right - x - number - 6)
     let limit = right - x
     if (money !== undefined) {

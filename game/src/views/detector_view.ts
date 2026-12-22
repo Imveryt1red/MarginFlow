@@ -1,9 +1,9 @@
 import Phaser from 'phaser'
-import { Actor } from '../core/actor'
-import type { Tone } from '../core/pal'
-import { Strip } from '../core/strip'
-import { GameView, GROUND } from './game_view'
-import { ViewPlate } from './view_plate'
+import { Actor } from '../core/actor.ts'
+import { Strip } from '../core/strip.ts'
+import type { Tone } from '../rules/types.ts'
+import { GameView, GROUND } from './game_view.ts'
+import { ViewPlate } from './view_plate.ts'
 
 export interface DetectorData {
   background: string
@@ -29,10 +29,10 @@ const LEVELS: [number, string, Tone][] = [
 ]
 
 /** Поиск артефакта: чем он ближе, тем выше уровень и чаще мигание. */
-export class DetectorView extends GameView {
+export class DetectorView extends GameView<DetectorData> {
   private readonly markers: Phaser.GameObjects.Image[]
   private readonly device: Phaser.GameObjects.Image
-  private readonly hero: Actor
+  protected override readonly hero: Actor
   private readonly signal: Strip
   private readonly plate: ViewPlate
   private level = 0
@@ -48,13 +48,14 @@ export class DetectorView extends GameView {
     this.signal = new Strip(scene, 0, GROUND - 32, 'fx/signal', 7)
     this.plate = new ViewPlate(scene, { title: '' })
     this.add([...this.markers, this.device, this.hero, this.signal, this.plate])
-    this.showSearch(data.slot, data.level, data.moves, true)
+    this.refresh(data)
   }
 
-  showSearch(slot: number, level: number, moves: number, instantly = false): void {
+  refresh({ slot, level, moves }: DetectorData): void {
     this.level = level
     this.time = 0
-    if (!instantly) this.hero.walkTo(FIRST_X + slot * STEP, 350)
+    const x = FIRST_X + slot * STEP
+    if (this.hero.x !== x) this.hero.walkTo(x, 300)
     this.markers.forEach((marker, i) => {
       marker.setTexture(`ui/marker_${i !== slot ? 'idle' : level === 4 ? 'hot' : 'here'}`)
     })

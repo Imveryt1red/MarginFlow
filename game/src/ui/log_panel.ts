@@ -1,14 +1,8 @@
 import type Phaser from 'phaser'
-import { textWidth, wrap, type Brush } from '../core/brush'
-import { Pal, TONES, type Tone } from '../core/pal'
-import { Panel } from '../core/panel'
-
-/** Что произошло и что изменилось. */
-export interface LogEntry {
-  text: string
-  change?: string
-  tone?: Tone
-}
+import { textWidth, wrap, type Brush } from '../core/brush.ts'
+import { Pal, TONES } from '../core/pal.ts'
+import { Panel } from '../core/panel.ts'
+import type { LogEntry, Tone } from '../rules/types.ts'
 
 interface Row { text: string; change: string; tone: Tone; age: number }
 

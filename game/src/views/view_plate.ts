@@ -1,7 +1,8 @@
 import type Phaser from 'phaser'
-import type { Brush } from '../core/brush'
-import { Pal, TONES, type BarColors, type Tone } from '../core/pal'
-import { Panel } from '../core/panel'
+import type { Brush } from '../core/brush.ts'
+import { Pal, TONES, type BarColors } from '../core/pal.ts'
+import { Panel } from '../core/panel.ts'
+import type { Tone } from '../rules/types.ts'
 
 export interface PlateInfo {
   title: string

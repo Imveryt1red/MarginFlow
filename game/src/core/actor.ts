@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
-import { hasImage, image } from './art'
-import { Strip } from './strip'
+import { hasImage, image } from './art.ts'
+import { Strip } from './strip.ts'
 
 export const ANIMS = ['idle', 'walk', 'attack', 'hurt', 'death'] as const
 export type AnimName = (typeof ANIMS)[number]
