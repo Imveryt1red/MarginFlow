@@ -1,0 +1,4 @@
+__pycache__/
+*.blend1
+# 17 МБ, собирается из src/, см. README
+viewer/*.glb
