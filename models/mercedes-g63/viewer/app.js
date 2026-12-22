@@ -2,6 +2,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Sound } from './sound.js';
+import { CREDITS } from './takes.js';
 import { car as newCar, step, start, stop, BASE, R as RADIUS } from './drive.js';
 import { World } from './world.js';
 import { dash as newDash } from './dash.js';
@@ -36,6 +37,7 @@ const radio = (box, all, dot) => { $(box).innerHTML = Object.entries(all).map(([
 radio('paint', PAINT, 1); radio('skin', SKIN, 1); radio('wheel', WHEEL);
 $('views').innerHTML = Object.entries(VIEW).map(([k, v]) => `<button type="button" id="v-${k}" aria-pressed="${k === view}">${v[0]}</button>`).join('');
 $('acts').innerHTML = [['doors', 'Двери'], ['tailgate', 'Багажник'], ['lights', 'Свет'], ['spin', 'Вращение']].map(([k, n]) => `<button type="button" id="a-${k}" aria-pressed="${k === 'lights'}">${n}</button>`).join('');
+$('credits').append(...CREDITS.map(([what, title, who, lic, id]) => { const li = document.createElement('li'), b = document.createElement('b'), a = document.createElement('a'); b.textContent = what[0].toUpperCase() + what.slice(1); a.textContent = title; a.href = `https://freesound.org/s/${id}/`; a.target = '_blank'; a.rel = 'noopener'; li.append(b, a, `, ${who}, ${lic.replaceAll(" ", "\u00a0")}`); return li; }));
 const press = (id, on) => $(id).setAttribute('aria-pressed', on);
 $('ui').addEventListener('submit', e => e.preventDefault());
 $('ui').addEventListener('change', e => { if (e.target.name in st) { st[e.target.name] = e.target.value; keep(); apply(); } });
@@ -50,7 +52,7 @@ $('acts').addEventListener('click', e => {
 const flip = () => { st.lights = !st.lights; press('a-lights', st.lights); apply(); };
 const ang = Object.fromEntries(Object.keys(DOORS).map(k => [k, { now: 0, to: 0, v: 0, wait: 0 }]));
 function swing(k, open, wait = 0) {
-  const a = ang[k], to = open ? DOORS[k] : 0; if (a.to === to) return; a.to = to; a.v = 0; a.wait = calm.matches ? 0 : wait; if (open && Math.abs(a.now) < 4) heard(k, 'doorOpen', k === 'tailgate' ? .8 : 1, a.wait);
+  const a = ang[k], to = open ? DOORS[k] : 0; if (a.to === to) return; a.to = to; a.v = 0; a.rang = false; a.wait = calm.matches ? 0 : wait; if (open && Math.abs(a.now) < 4) heard(k, k === 'tailgate' ? 'gateOpen' : 'doorOpen', 1, a.wait);
   press('a-tailgate', !!ang.tailgate.to); press('a-doors', Object.keys(DOORS).some(d => d[0] === 'd' && ang[d].to)); draw();
 }
 const cabin = () => mode === 'drive' ? cams[camNo] === 'cabin' : inside();
@@ -63,15 +65,15 @@ function heard(k, name, rate, at = 0) {                                       //
 let turn = '', lit = false, beat = 0, since = 0, revs = 0, waiting = false;
 async function ignite(on) {
   if (!car || on === (me.on === 'run' || me.on === 'crank' || waiting)) return;
-  if (!on) { stop(me); snd.play('stop', .8 * close()); } else {
+  if (!on) { stop(me); snd.drop(.04); } else {
     snd.wake(); if (!snd.ready) { waiting = true; label(); await Promise.race([snd.filled, new Promise(r => setTimeout(r, 6000))]); waiting = false; }
-    snd.play('starter', .9 * close()); start(me);
+    snd.start(); start(me);
   }
   label(); draw();
 }
 const label = () => { const on = waiting || me.on === 'run' || me.on === 'crank'; $('a-engine').textContent = on ? 'Заглушить' : 'Завести'; press('a-engine', on); };
 function signal(k) {                                                          // left, right, both; the same key again switches off
-  snd.wake(); const old = turn; turn = turn === k ? '' : k; since = me.h; if (!old) { beat = 0; lit = false; } if (!turn && lit) { lit = false; snd.play('tickOff', cabin() ? .9 : .5, { dry: true }); }
+  snd.wake(); const old = turn; turn = turn === k ? '' : k; since = me.h; if (!old) { beat = 0; lit = false; } if (!turn && lit) { lit = false; snd.play('tickOff', cabin() ? .7 : .4, { dry: true }); }
   for (const [id, v] of [['a-left', 'left'], ['a-right', 'right'], ['a-hazard', 'both'], ['d-left', 'left'], ['d-right', 'right']]) press(id, turn === v); draw();
 }
 const hush = on => { st.mute = on; keep(); snd.mute(on); press('a-snd', !on); press('d-snd', !on); again(); };
@@ -147,16 +149,17 @@ function go(k) {
   tween = { t: 0, len: 1.1, f(u) { const e = u * u * (3 - 2 * u), q = new T.Spherical(s0.radius + (s1.radius - s0.radius) * e, s0.phi + (s1.phi - s0.phi) * e, s0.theta + d * e); cam.position.setFromSpherical(q).add(c); orb.target.lerpVectors(t0, t1, e); zoom = z0 + (v[3] - z0) * e; expo = x0 + ((v[4] ? 1.3 : 1) - x0) * e; lens(); if (u >= 1) place(k); } }; draw();
 }
 function draw() { dirty = true; again(); }
+let gone = 0;                                                                    // time since the last frame, not shortened: the relay keeps its beat on a slow device too
 function again() { if (!asked && R) { asked = true; requestAnimationFrame(tick); } }
 function tick(now) {
-  asked = false; const dt = Math.min(.12, (now - last) / 1000 || .016); last = now; let more = false, show = dirty; dirty = false;
+  asked = false; gone = Math.min(.6, (now - last) / 1000 || .016); const dt = Math.min(.12, gone); last = now; let more = false, show = dirty; dirty = false;
   if (tween) { const w = tween; w.t = Math.min(1, w.t + dt / w.len); w.f(w.t); if (w.t >= 1) tween = null; more = show = true; }
   if (car) {
     for (const k in ang) {
       const a = ang[k], d = a.to - a.now; if (!d) continue; more = show = true; if (a.wait > 0) { a.wait -= dt; continue; }
       if (calm.matches) a.now = a.to; else if (a.to) a.now = Math.abs(d) < .15 ? a.to : a.now + d * (1 - Math.exp(-dt * 5.5));
       else { a.v += (k === 'tailgate' ? 190 : 270) * dt; a.now -= Math.sign(a.now) * Math.min(Math.abs(a.now), (35 + a.v) * dt); }     // a push, then it falls shut
-      if (!a.to && !a.now) heard(k, k === 'tailgate' ? 'gateClose' : 'doorClose', 1); car.piv[k].rotation.y = a.now * Math.PI / 180;
+      if (!a.to && !a.rang && Math.abs(a.now) <= (35 + a.v) * .09) { a.rang = true; heard(k, k === 'tailgate' ? 'gateClose' : 'doorClose', 1); }     // in the recordings the slam comes .09 s after the first touch car.piv[k].rotation.y = a.now * Math.PI / 180;
     }
     if (live(dt, now)) { more = true; show ||= mode === 'drive' || car.shown || inside(); }
   }
@@ -175,9 +178,11 @@ const body = { pitch: 0, roll: 0, vp: 0, vr: 0 }, near = (a, b, r, dt) => a + (b
 function live(dt, now) {                                                        // one step of time; false when nothing goes on
   const drv = mode === 'drive', busy = drv || me.on !== 'off' || turn || car.on.x + car.on.y > .02 || Math.abs(body.vp) + Math.abs(body.vr) > .002; if (!busy) { if (!car.idle) { car.idle = true; snd.frame({ rpm: 0, load: 0 }); paintDash(); } return false; } car.idle = false;
   const i = drv ? controls(dt) : { gas: revs, brake: 0, steer: 0, hand: false }, was = me.on, old = me.rpm, ev = step(me, { ...i, drive: drv && me.on === 'run' }, dt); if (me.on !== was) label();
+  // while a whole recording of an engine plays, the tachometer follows it; driving off returns to the loops
+  if (!drv && revs && me.on === 'run' && !me.gear) snd.blip(); if (drv && me.on === 'run' && (me.load > .3 && me.age > .4 || Math.abs(me.v) > 2)) snd.drop(); const led = snd.follow(!drv && revs > 0, dt); if (led && me.on === 'crank') Object.assign(me, { on: 'run', age: 0 }); if (led && me.on === 'run') me.rpm = near(old, led, 30, dt);
   // signals
   if (turn) {
-    beat += dt; const on = beat % .68 < .34; if (on !== lit) { lit = on; snd.play(on ? 'tickOn' : 'tickOff', cabin() ? .9 : .5, { dry: true }); }
+    beat += gone; const on = beat % .68 < .34; if (on !== lit) { lit = on; snd.play(on ? 'tickOn' : 'tickOff', cabin() ? .7 : .4, { dry: true }); }
     const d = Math.atan2(Math.sin(me.h - since), Math.cos(me.h - since)); if (drv && turn !== 'both' && (turn === 'left' ? d : -d) > .6 && Math.abs(i.steer) < .1) signal(turn);      // switches itself off after the bend
   } else lit = false;
   const L = lit && turn !== 'right' ? 1 : 0, Q = lit && turn !== 'left' ? 1 : 0, o = car.on; o.set(near(o.x, L, 38, dt), near(o.y, Q, 38, dt)); SIDE.turn.value.copy(o).multiplyScalar(1.7);
@@ -186,8 +191,8 @@ function live(dt, now) {                                                        
   const p0 = body.pitch, r0 = body.roll; for (let n = 0; n < 4; n++) { const h = dt / 4; body.vp += ((-me.ax * .0034 - body.pitch) * 95 - body.vp * 11) * h; body.vr += ((me.ay * .0044 + twist - body.roll) * 95 - body.vr * 11) * h; body.pitch += body.vp * h; body.roll += body.vr * h; }
   const sp = car.sprung; sp.rotation.set(body.pitch, 0, body.roll + buzz); sp.position.set(0, .55, -1.45).applyEuler(sp.rotation).negate(); sp.position.y += .55; sp.position.z -= 1.45; car.shown = Math.abs(body.pitch - p0) + Math.abs(body.roll - r0) + Math.abs(buzz) * .5 > .00012 || turn || o.x + o.y > .02;
   if (drv) {
-    const hit = world.step(me, dt), v = Math.hypot(me.v, me.w), q = cabin() ? 1 : .9; if (hit.bump) { snd.play('gateClose', Math.min(1, .35 + hit.bump / 14), { rate: .72 }); body.vp += .10; } if (hit.cone) snd.play('cone', Math.min(1, .25 + hit.cone / 18) * q, { rate: .9 + Math.random() * .25 });
-    if (ev.shift > 0 && me.load > .5 && me.rpm > 3500) snd.play('pop2', .16 * q);
+    const hit = world.step(me, dt), v = Math.hypot(me.v, me.w), q = cabin() ? 1 : .9; if (hit.bump) { snd.play('bump', Math.min(1, .35 + hit.bump / 14)); body.vp += .10; } if (hit.cone) snd.play('cone', Math.min(1, .25 + hit.cone / 18) * q, { rate: .9 + Math.random() * .25 });
+    if (ev.shift > 0 && me.load > .5 && me.rpm > 3500) snd.play('pop', .2 * q);
     car.rig.rotation.y = me.h; car.rig.position.set(BASE * Math.sin(me.h), 0, BASE * Math.cos(me.h) - BASE); SIDE.mid.value.set(0, 1, -1.45).applyAxisAngle(UP, me.h).add(car.rig.position); SIDE.left.value.set(1, 0, 0).applyAxisAngle(UP, me.h);
     const t = Math.tan(me.steer), k = .827 / BASE, w = me.v * dt / RADIUS; rollF += w; rollR += i.hand && v > .5 ? 0 : w + (i.gas > .8 && me.v < 14 && me.skid > .08 ? 9 * dt : 0);
     for (const [n, hub] of Object.entries(car.hub)) if (n[0] === 'F') hub.quaternion.setFromAxisAngle(UP, Math.atan(t / (1 + (n[1] === 'L' ? -t : t) * k))).multiply(hub.userData.q); for (const [n, s] of Object.entries(car.spin)) s.rotation.x = (n[0] === 'F' ? rollF : rollR) * (n[1] === 'L' ? 1 : -1);     // the right hubs are turned by half a circle
@@ -197,7 +202,7 @@ function live(dt, now) {                                                        
     slow += dt; if (++frames === 40) { if (slow / 40 > .031 && qual > .5 && !window.g63.fixed) { qual = Math.max(.5, qual * .8); size(); } slow = frames = 0; }
   } else car.stop = false;
   red(); if (now - dashAt > (cabin() ? 40 : 500)) { dashAt = now; paintDash(); }
-  snd.frame({ rpm: me.rpm, load: me.load, speed: Math.hypot(me.v, me.w), skid: me.skid, near: close(), shut: cabin() ? 1 - .3 * Math.min(2, Object.values(ang).filter(a => a.now).length) : 0 }); return true;
+  snd.frame({ rpm: me.rpm, load: me.load, on: me.on, speed: Math.hypot(me.v, me.w), skid: me.skid, near: close(), shut: cabin() ? 1 - .3 * Math.min(2, Object.values(ang).filter(a => a.now).length) : 0 }); return true;
 }
 function red() { const m = car.mat.led_red, on = car.stop ? 5 : st.lights ? 1.5 : .04; if (m.emissiveIntensity === on) return; m.emissiveIntensity = on; m.color.set(on > 1 ? '#e01010' : '#5c0508'); }
 const gear = () => me.gear < 0 ? 'R' : me.gear === 0 ? 'P' : 'D' + me.gear;

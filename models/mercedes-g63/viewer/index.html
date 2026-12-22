@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>G63, 3D-модель</title>
-<meta name="claude:search" content="Интерактивная 3D-модель внедорожника Mercedes-AMG G 63 с салоном. Можно завести двигатель V8 и слушать его, газовать, включать поворотники, открывать двери со звуком, менять цвет кузова, кожу и диски, а потом прокатиться по бесконечному плоскому миру с конусами: с клавиатуры или кнопками на экране, камера сзади или из салона. Также: симулятор вождения, игра про машину, 3D-конфигуратор, Гелендваген, G-Class, car driving game.">
+<meta name="claude:search" content="Интерактивная 3D-модель внедорожника Mercedes-AMG G 63 с салоном. Можно завести двигатель V8 и слушать настоящие записи моторов, газовать (звучит S63 AMG), включать поворотники, открывать двери со звуком, менять цвет кузова, кожу и диски, а потом прокатиться по бесконечному плоскому миру с конусами: с клавиатуры или кнопками на экране, камера сзади или из салона. Также: симулятор вождения, игра про машину, 3D-конфигуратор, Гелендваген, G-Class, car driving game.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@800&family=Sofia+Sans:wght@400;600&display=swap">
 <style>
@@ -62,6 +62,8 @@ button svg{width:18px;height:18px;fill:currentColor;display:block}
 @media(any-pointer:coarse) and (max-height:560px){.dash{top:12px}.dash b{font-size:44px}}
 @media(max-width:900px){.keys{bottom:auto;top:68px;right:12px;max-width:none}.knows .keys{display:none}}
 @media(max-height:480px){.dash b{font-size:42px}.dash #d-g{font-size:22px}#hud .dash button{min-height:44px}.dash{padding:4px 8px 8px}.rpm{margin-top:4px}}
+summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;width:fit-content}summary::before{content:"";width:8px;height:8px;border:solid var(--ink);border-width:0 2px 2px 0;rotate:-45deg}[open] summary::before{rotate:45deg}a{color:inherit;text-underline-offset:2px}
+#credits{margin:0;padding:0;list-style:none;font-size:14px;overflow-wrap:anywhere}#credits li{padding:5px 0;border-top:1px solid var(--line)}#credits b{display:block;font-weight:600}#credits+p{margin:8px 0}
 #save{display:none}#save.ok{display:flex}
 #msg{min-height:0;font-size:14px;margin:0}
 @media(min-width:600px) and (max-width:959px){form{grid-template-columns:1fr 1fr}.full{grid-column:1/-1}}
@@ -97,6 +99,7 @@ button svg{width:18px;height:18px;fill:currentColor;display:block}
 <fieldset><legend>Салон: <b id="n-skin"></b></legend><div class="row dots" id="skin"></div></fieldset>
 <fieldset class="full"><legend>Диски</legend><div class="row" id="wheel"></div></fieldset>
 <div class="full"><button type="button" id="save">Скачать модель (GLB)</button><p id="msg" role="status"></p></div>
+<details class="full"><summary>Чьи записи звуков</summary><ul id="credits"></ul><p>Записи обрезаны и выровнены по громкости и тону. Лицензии: <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.ru" target="_blank" rel="noopener">CC0</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.ru" target="_blank" rel="noopener">CC BY 4.0</a>.</p></details>
 </form>
 </main>
 <script type="module" src="app.js"></script>

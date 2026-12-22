@@ -1,14 +1,14 @@
 # Mercedes-AMG G 63, 3D-модель
 
-Неофициальная фанатская модель. Вся геометрия строится кодом на Python в Blender, готовых чужих мешей и фотографий в ней нет. Звуки тоже посчитаны кодом, записей с настоящих машин здесь нет.
+Неофициальная фанатская модель. Вся геометрия строится кодом на Python в Blender, готовых чужих мешей и фотографий в ней нет. Звуки настоящие: это записи машин, список авторов ниже.
 
 | Файл | Что внутри |
 | --- | --- |
 | `g63.glb` | готовая модель с дисками 22″ для любого просмотрщика, three.js, Unity (через glTFast), Unreal |
 | `g63.blend` | сцена Blender с двумя комплектами дисков (20″ скрыты) |
 | `renders/` | картинки из Cycles |
-| `sounds/` | звуки в WAV: запуск, газ, остановка, разгон, двери, багажник, замок, поворотники |
 | `viewer/` | веб-страница: цвет кузова и кожи, диски, двери, свет, двигатель, поворотники и поездка |
+| `viewer/snd/` | звуки в MP3, вырезанные из записей |
 | `src/` | исходный код модели |
 
 ## Устройство модели
@@ -28,13 +28,44 @@
 
 ## Звуки
 
-`viewer/sound.js` считает всё по формулам при открытии страницы. Двигатель собран из вспышек восьми цилиндров в порядке 1-5-4-2-6-3-7-8 с двумя выпускными трубами: неровный ритм сторон и даёт рокот V8. Для восьми оборотов от 650 до 6900 есть по два кольца, под нагрузкой и без неё, страница плавно смешивает соседние.
+Все звуки вырезаны из настоящих записей, синтеза нет. Записи самого G 63 в открытом наборе не нашлось, поэтому моторы взяты у других машин: газ в студии записан с S63 AMG, запуск и остановка с Aston Martin, холостой ход и поездка с Jaguar XK.
+
+`src/sounds.py` скачивает оригиналы из открытого набора [freesound-laion-640k](https://huggingface.co/datasets/benjamin-paine/freesound-laion-640k) и готовит файлы:
+
+- находит в записи обороты двигателя по линии вспышек;
+- режет запись Jaguar на куски с близкими оборотами, стыкует их вспышка к вспышке и делает ровные кольца от 690 до 6200 об/мин, отдельно под газом и без газа;
+- подтягивает тембр колец к записи S63 AMG.
+
+Jaguar на записи крутится до 4000 об/мин. Кольца на 4700 и 6200 сделаны из тех же кусков, ускоренных до нужных оборотов.
+
+`viewer/sound.js` в поездке смешивает соседние кольца. При запуске и по кнопке «Газ» в студии звучит одна цельная запись, и тахометр идёт за ней.
 
 ```sh
 cd src
-node sounds.mjs                 # пишет ../sounds
-node sounds.mjs /tmp/snd loops  # то же и бесшовные кольца двигателя, для игр
+pip install numpy scipy duckdb        # и ffmpeg
+python sounds.py /tmp/g63-originals   # пишет ../viewer/snd и ../viewer/takes.js, около минуты
 ```
+
+| Где звучит | Запись | Автор | Лицензия |
+| --- | --- | --- | --- |
+| Газ в студии | [S63 AMG V8 Engine Revs](https://freesound.org/s/505321/) | marcelweiss | CC0 |
+| Запуск | [Aston Martin V8 Vantage start-up](https://freesound.org/s/547057/) | lmartins | CC BY 4.0 |
+| Остановка | [Aston Exhaust 2](https://freesound.org/s/113180/) | victormalloy | CC0 |
+| Холостой ход | [Jaguar XK idle 2](https://freesound.org/s/113201/) | victormalloy | CC0 |
+| Мотор в поездке | [Jaguar XK revs and idle](https://freesound.org/s/113203/) | victormalloy | CC0 |
+| Мотор в поездке | [Jaguar XK revs](https://freesound.org/s/113204/) | victormalloy | CC0 |
+| Хлопки выхлопа | [Audi R8 Idling Reving Backfire](https://freesound.org/s/457733/) | Jonas_Jocys | CC BY 4.0 |
+| Двери | [58FrontDoorNTG2 (Mercedes-Benz 190E 16V)](https://freesound.org/s/162531/) | Chippy569 | CC0 |
+| Багажник | [SUV Hatch Open-Close](https://freesound.org/s/619247/) | nuncaconoci | CC0 |
+| Замок | [car lock close](https://freesound.org/s/609175/) | klankbeeld | CC BY 4.0 |
+| Реле поворотников | [Blinkr](https://freesound.org/s/484420/) | Dr. Macak | CC0 |
+| Конусы | [Foley Object Container Drop](https://freesound.org/s/556263/) | Nox_Sound | CC0 |
+| Удар | [Driving](https://freesound.org/s/489431/) | acarney2019 | CC0 |
+| Визг шин | [R03-19-Old Auto Tire Skid](https://freesound.org/s/481668/) | craigsmith | CC0 |
+| Шум дороги | [inside car 90 km asphalt](https://freesound.org/s/612011/) | klankbeeld | CC BY 4.0 |
+| Ветер | [auto truck van int driving high speed highway window open](https://freesound.org/s/404978/) | kyles | CC0 |
+
+Записи обрезаны и выровнены по громкости и тону. Условия лицензий: [CC0](https://creativecommons.org/publicdomain/zero/1.0/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Поездка
 
@@ -44,7 +75,7 @@ node sounds.mjs /tmp/snd loops  # то же и бесшовные кольца �
 
 ## Пересборка
 
-Нужны Python 3.13, пакеты `bpy==5.3.1 shapely scipy numpy pillow fonttools matplotlib` и Node.js.
+Нужны Python 3.13, пакеты `bpy==5.3.1 shapely scipy numpy pillow fonttools matplotlib` и Node.js. Для звуков свои пакеты, они указаны в разделе «Звуки».
 
 ```sh
 export G63_OUT=/tmp/g63

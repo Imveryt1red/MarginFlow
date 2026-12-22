@@ -26,8 +26,8 @@ function one(s, { gas = 0, brake = 0, steer = 0, hand = false, drive = false }, 
 
   // engine
   let nm = 0; s.cut = Math.max(0, s.cut - dt); s.shift = Math.max(0, s.shift - dt); s.hold = Math.max(0, s.hold - dt);
-  if (s.on === 'crank') { s.rpm = 215 + 45 * Math.sin(s.age * 97); s.load = 0; if (s.age > .78) { s.on = 'run'; s.age = 0; s.rpm = 420; } }
-  else if (s.on === 'stop') { s.rpm = Math.max(0, s.rpm - (500 + s.rpm * 1.6) * dt); s.load = near(s.load, 0, 9, dt); if (s.rpm <= 0) s.on = 'off'; }
+  if (s.on === 'crank') { s.rpm = 215 + 45 * Math.sin(s.age * 97); s.load = 0; if (s.age > .92) { s.on = 'run'; s.age = 0; s.rpm = 420; } }
+  else if (s.on === 'stop') { s.rpm = Math.max(0, s.rpm - (650 + s.rpm * 1.6) * dt); s.load = near(s.load, 0, 9, dt); if (s.rpm <= 0) s.on = 'off'; }
   else if (run) {
     const flare = 1150 * Math.exp(-Math.max(0, s.age - .35) / .55) * Math.min(1, s.age * 5) + 260 * Math.exp(-s.age / 5), idle = IDLE + flare;
     if (s.rpm > 6850) s.cut = .055; const open = s.cut > 0 || s.shift > 0 ? 0 : gas; s.boost = near(s.boost, open > .05 ? clamp((s.rpm - 900) / 1100, .45, 1) : 0, open > .05 ? 5 : 9, dt);
