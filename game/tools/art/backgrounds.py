@@ -3,10 +3,11 @@
 Плоские цветовые пятна с чёткими краями, без градиентов. Герои стоят на y = 200,
 поэтому полоса земли за ними спокойная и чуть темнее персонажей.
 """
+import json
 import math
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 from px import ROOT, Cv, c, m_ellipse, m_empty, m_line, m_path, m_poly, make_noise, ramp
 
@@ -174,13 +175,17 @@ def rock(cv, x, y, rx, ry, cols, seed=0):
     cv.shade(m, cols, cap=5)
 
 
+FONT = json.loads((ROOT / "assets/font/polustanok.json").read_text(encoding="utf-8"))
+FONT_SHEET = np.array(Image.open(ROOT / "assets/font/polustanok.png"))[:, :, 3] > 0
+
+
 def text(cv, x, y, s, col):
-    font = ImageFont.truetype(str(ROOT / "assets/font/polustanok.ttf"), 10)
-    im = Image.new("1", (W, H), 0)
-    d = ImageDraw.Draw(im)
-    d.fontmode = "1"
-    d.text((x, y), s, font=font, fill=1)
-    cv.mask(np.array(im), col)
+    """Надпись игровым шрифтом, y — верх заглавных букв."""
+    for ch in s:
+        gx, gy, w, h, top, step = FONT[ch]
+        for dy, dx in np.argwhere(FONT_SHEET[gy:gy + h, gx:gx + w]):
+            cv.px(x + dx, y + top + dy, col)
+        x += step
 
 
 def plank_wall(cv, m, light, mid, dark, step=5):
@@ -483,7 +488,7 @@ def factory():
     cv.rect(33, 149, 26, 2, "L16")
     for y in range(152, 168, 3):
         cv.rect(35, y, 22, 1, "M24")
-    text(cv, 62, 160, "ЦЕХ 9", "L10")
+    text(cv, 62, 162, "ЦЕХ 9", "L10")
     # ржавая цистерна на опорах
     for x in (172, 190, 210, 226):
         cv.shade(m_line(W, H, x, 150, x, 178, 3), ramp("M", 16, 27, 3))
@@ -692,7 +697,7 @@ def base():
     cv.rect(104, 116, 54, 13, "U31")
     cv.rect(105, 117, 52, 11, "A23")
     cv.rect(105, 117, 52, 1, "A21")
-    text(cv, 109, 117, "ТИХАЯ-1", "L3")
+    text(cv, 109, 119, "ТИХАЯ-1", "L3")
     for x in (90, 161):
         window(cv, x, 118, 11, 18, ("B14", "B34"), "L8", lit=True)
         cv.rect(x + 1, 119, 4, 7, "L4")
@@ -729,7 +734,7 @@ def base():
     cv.rect(14, 127, 46, 2, "K18")
     cv.rect(19, 146, 36, 4, "E14")
     cv.rect(19, 149, 36, 1, "E22")
-    text(cv, 20, 102, "ТОВАР", "L4")
+    text(cv, 20, 104, "ТОВАР", "L4")
     cv.rect(0, 166, 76, 4, "U28")
     for x in (10, 22, 52, 64):
         cv.shade(m_ellipse(W, H, x, 171, 5, 5), ramp("M", 12, 26, 4))

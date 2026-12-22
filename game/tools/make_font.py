@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""Собирает пиксельный шрифт assets/font/polustanok.ttf с кириллицей и латиницей.
+"""Собирает пиксельный шрифт assets/font/polustanok.png с кириллицей и латиницей.
 
 Все глифы нарисованы для этой игры, лицензия CC0 (см. assets/font/LICENSE.txt).
-1 пиксель = 100 единиц, поэтому шрифт чёткий при размерах 10, 20, 30...
+Рядом сохраняется polustanok.json: [x, y, ширина, высота, сдвиг сверху, шаг].
 Формат глифа: "номер верхней строки:строка/строка/...", 0 = верх заглавных букв.
-Запуск: python3 tools/make_font.py   (нужен пакет fonttools)
+Запуск: python3 tools/make_font.py
 """
+import json
 import pathlib
 
-from fontTools.fontBuilder import FontBuilder
-from fontTools.pens.ttGlyphPen import TTGlyphPen
+from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PX = 100
-CAP = 7
-ASCENT, DESCENT = 9, 2
+SHEET = 128  # ширина картинки со всеми глифами
 
 G = {}
 
@@ -204,58 +202,31 @@ def parse(spec):
 
 
 def build():
-    order, cmap, glyphs, metrics = [".notdef", "space"], {0x20: "space", 0xA0: "space"}, {}, {}
-    empty = TTGlyphPen(None).glyph()
-    glyphs["space"], metrics["space"] = empty, (3 * PX, 0)
-    glyphs[".notdef"], metrics[".notdef"] = draw(0, ["#####"] + ["#...#"] * 5 + ["#####"])
+    """Атлас: все глифы в ряд по строкам, в JSON — место глифа, сдвиг сверху и шаг."""
+    cells = {" ": (0, [""], 3), "\u00a0": (0, [""], 3)}
     for ch in sorted(G):
-        name = f"uni{ord(ch):04X}"
         top, rows = parse(G[ch])
-        widths = {len(r) for r in rows}
-        assert len(widths) == 1, (ch, rows)  # все строки глифа одной ширины
-        order.append(name)
-        cmap[ord(ch)] = name
-        glyphs[name], metrics[name] = draw(top, rows)
-
-    fb = FontBuilder(1000, isTTF=True)
-    fb.setupGlyphOrder(order)
-    fb.setupCharacterMap(cmap)
-    fb.setupGlyf(glyphs)
-    fb.setupHorizontalMetrics(metrics)
-    fb.setupHorizontalHeader(ascent=ASCENT * PX, descent=-DESCENT * PX)
-    fb.setupNameTable({
-        "familyName": "Polustanok Pixel", "styleName": "Regular",
-        "licenseDescription": "CC0 1.0 Universal (Public Domain Dedication)",
-        "licenseInfoURL": "https://creativecommons.org/publicdomain/zero/1.0/",
-    })
-    fb.setupOS2(sTypoAscender=ASCENT * PX, sTypoDescender=-DESCENT * PX, sTypoLineGap=0,
-                usWinAscent=ASCENT * PX, usWinDescent=DESCENT * PX,
-                sxHeight=5 * PX, sCapHeight=CAP * PX)
-    fb.setupPost()
-    out = ROOT / "assets/font/polustanok.ttf"
-    fb.save(out)
-    print(out.name, "глифов:", len(order))
-
-
-def draw(top, rows):
-    pen = TTGlyphPen(None)
-    for r, row in enumerate(rows):
-        y1 = (CAP - top - r) * PX
-        x = 0
-        while x < len(row):
-            if row[x] != "#":
-                x += 1
-                continue
-            start = x
-            while x < len(row) and row[x] == "#":
-                x += 1
-            a, b = start * PX, x * PX
-            pen.moveTo((a, y1 - PX))
-            pen.lineTo((a, y1))
-            pen.lineTo((b, y1))
-            pen.lineTo((b, y1 - PX))
-            pen.closePath()
-    return pen.glyph(), ((len(rows[0]) + 1) * PX, 0)
+        assert len({len(r) for r in rows}) == 1, (ch, rows)  # все строки глифа одной ширины
+        cells[ch] = (top, rows, len(rows[0]) + 1)
+    ink = tuple(bytes.fromhex(json.loads((ROOT / "palette/palette.json").read_text())["ui"][0]))
+    img = Image.new("RGBA", (SHEET, SHEET))
+    glyphs, x, y, line = {}, 0, 0, 0
+    for ch, (top, rows, step) in cells.items():
+        w, h = len(rows[0]), len(rows)
+        if x + w > SHEET:
+            x, y, line = 0, y + line + 1, 0
+        for r, row in enumerate(rows):
+            for q, dot in enumerate(row):
+                if dot == "#":
+                    img.putpixel((x + q, y + r), ink + (255,))
+        glyphs[ch] = [x, y, w, h, top, step]
+        x, line = x + w + 1, max(line, h)
+    img = img.crop((0, 0, SHEET, y + line))
+    folder = ROOT / "assets/font"
+    img.save(folder / "polustanok.png")
+    body = ",\n".join(f"  {json.dumps(ch, ensure_ascii=False)}: {json.dumps(g)}" for ch, g in glyphs.items())
+    (folder / "polustanok.json").write_text("{\n" + body + "\n}\n", encoding="utf-8")
+    print("polustanok.png", img.size, "глифов:", len(glyphs))
 
 
 if __name__ == "__main__":

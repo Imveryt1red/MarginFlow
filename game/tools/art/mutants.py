@@ -61,8 +61,7 @@ def kolyuchnik(p):
         f.fixed_mask(m_ellipse(s, s, hx + 4, hyy + 4, 3.5, 1 + jaw / 2), "K19")
     f.add(m_ellipse(s, s, hx, hyy, 6, 6) | m_ellipse(s, s, hx + 4, hyy + 2, 4.6, 3.4), hide, bias=-0.3, noise=noise)
     f.add(m_poly(s, s, [(hx - 5, hyy - 3), (hx - 6, hyy - 10), (hx, hyy - 4)]), dark)
-    f.stamp(["Ll", "lk"], hx + 1, hyy - 2, {"L": "L4", "l": "L11", "k": "K14"} if not p.get("dead") else
-            {"L": "B40", "l": "B44", "k": "B44"})
+    f.stamp([".eee....", "eeddee..", ".eddddee", "..eeddee", "....eee."], hx - 2, hyy - 4, {"e": "B37", "d": "B45"})  # вместо глаза тень
     f.dots([(hx + 8, hyy + 1), (hx + 8, hyy + 2)], "B46")
     f.stamp(["..a", ".ab", "ab."], hx + 4, hyy + 3 + (0 if not jaw else 0), {"a": "U2", "b": "U8"})
     f.stamp(["a", "b"], hx + 2, hyy + 5, {"a": "U3", "b": "U9"})
@@ -150,10 +149,8 @@ def topyanik(p):
         f.add(m_ellipse(s, s, hx + 3, hy + 6 + jaw, 4.5, 1.6), skin)
     else:
         f.dots([(hx + i, hy + 4) for i in range(2, 9)], "N47")
-    eye = "N44" if p.get("dead") else "L3"
-    f.dots([(hx + 2, hy - 1), (hx + 6, hy), (hx + 4, hy - 3)], eye)
-    if not p.get("dead"):
-        f.dots([(hx + 3, hy - 1)], "L10")
+    f.stamp([".eee...", "eeddee..", ".eddddee", "..eeddee", "....eee."], int(round(hx)) - 1, int(round(hy)) - 3,
+            {"e": "N40", "d": "N46"})  # вместо глаз тень
     for x, y, r in p.get("spit", ()):
         f.add(m_ellipse(s, s, x, y, r, r), ["R1", "R4", "R8", "R12"], depth=1.5)
     return f

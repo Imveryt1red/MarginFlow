@@ -1,4 +1,4 @@
-.godot/
+node_modules/
 builds/
 *.tmp
 __pycache__/

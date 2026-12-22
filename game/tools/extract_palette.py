@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Извлекает цвета из palette/palette.png в один файл ресурсов palette/palette.tres.
+"""Извлекает цвета из palette/palette.png в один файл ресурсов palette/palette.json.
 
-Игра берёт цвета только из этого ресурса (см. palette/game_palette.gd).
+Игра берёт цвета только из этого ресурса (см. src/core/pal.ts).
 Запуск: python3 tools/extract_palette.py
 """
+import json
 import pathlib
 
 from PIL import Image
@@ -15,24 +16,16 @@ FAMILIES = ["nature", "earth", "metal", "building", "radiation", "anomaly",
             "blood", "item", "ui", "light", "neon"]
 
 img = Image.open(ROOT / "palette/palette.png").convert("RGBA")
-lines = []
-total = 0
+families = {}
 for row, name in enumerate(FAMILIES):
     values = []
     for col in range(img.width // CELL):
         r, g, b, a = img.getpixel((col * CELL + CELL // 2, row * CELL + CELL // 2))
         if a == 0:
             break
-        values.append(f'"{r:02x}{g:02x}{b:02x}"')
-    total += len(values)
-    lines.append(f'"{name}": PackedStringArray({", ".join(values)})')
+        values.append(f"{r:02x}{g:02x}{b:02x}")
+    families[name] = values
 
-text = (
-    '[gd_resource type="Resource" script_class="GamePalette" load_steps=2 format=3]\n\n'
-    '[ext_resource type="Script" path="res://palette/game_palette.gd" id="1"]\n\n'
-    "[resource]\n"
-    'script = ExtResource("1")\n'
-    "families = {\n" + ",\n".join(lines) + "\n}\n"
-)
-(ROOT / "palette/palette.tres").write_text(text, encoding="utf-8")
-print("palette.tres: семейств", len(FAMILIES), "цветов", total)
+body = ",\n".join(f'  "{name}": {json.dumps(values)}' for name, values in families.items())
+(ROOT / "palette/palette.json").write_text("{\n" + body + "\n}\n", encoding="utf-8")
+print("palette.json: семейств", len(families), "цветов", sum(map(len, families.values())))

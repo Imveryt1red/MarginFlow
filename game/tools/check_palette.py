@@ -3,7 +3,8 @@
 
 1. Каждый пиксель каждого PNG проекта либо полностью прозрачный, либо его цвет есть
    в palette/palette.png. Полупрозрачность запрещена: она смешивает цвета.
-2. В скриптах и сценах нет цветов, заданных вручную: только через палитру.
+2. В коде нет цветов, заданных вручную: только через палитру (src/core/pal.ts).
+   В index.html цвет фона записан числом, поэтому там он сверяется с палитрой.
 
 Запуск: python3 tools/check_palette.py [папка или файл ...]
 Код выхода 1, если что-то найдено.
@@ -16,10 +17,9 @@ import numpy as np
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SKIP_DIRS = {".godot", "builds"}
-COLOR_LITERAL = re.compile(r"Color8?\s*\(|Color\.(?!html)[A-Z_]+\b|Color\.(from_|hex)|#[0-9a-fA-F]{6}\b")
-# Единственное место, где строка палитры превращается в цвет.
-CODE_ALLOWED = {"palette/game_palette.gd"}
+SKIP_DIRS = {"node_modules", "builds"}
+CODE = {".ts", ".mjs", ".js", ".css", ".html"}
+COLOR_LITERAL = re.compile(r"(?:#|\b0x)([0-9a-fA-F]{6})\b|#[0-9a-fA-F]{3}\b|\b(?:rgb|hsl)a?\(")
 
 
 def palette_codes():
@@ -65,13 +65,13 @@ def main():
             if len(alien) > 5:
                 print("   ... и ещё цветов:", len(alien) - 5)
     code_bad = scripts = 0
-    for path in files({".gd", ".tscn", ".gdshader"}, roots):
+    for path in files(CODE, roots):
         rel = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
         scripts += 1
-        if rel in CODE_ALLOWED:
-            continue
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if COLOR_LITERAL.search(line):
+            for found in COLOR_LITERAL.finditer(line):
+                if path.suffix == ".html" and found[1] and int(found[1], 16) in allowed:
+                    continue
                 code_bad += 1
                 print(f"ПЛОХО {rel}:{i}: цвет задан вручную: {line.strip()}")
     print(f"Цветов в палитре: {len(allowed)}. PNG проверено: {checked}, с ошибками: {bad}. "

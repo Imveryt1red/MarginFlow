@@ -14,13 +14,13 @@ from PIL import Image
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 LETTERS = "NEMBRAKIULX"  # природа, земля, металл, строения, радиация, аномалии, кровь, предметы, интерфейс, свет, неон
 
-_data = json.loads((ROOT / "palette/palette_source.json").read_text(encoding="utf-8"))
+_data = json.loads((ROOT / "palette/palette.json").read_text(encoding="utf-8"))
 COLORS = []
 INDEX = {}
-for _letter, _family in zip(LETTERS, _data["families"]):
-    for _i, _color in enumerate(_family["colors"], 1):
+for _letter, _family in zip(LETTERS, _data.values()):
+    for _i, _color in enumerate(_family, 1):
         INDEX[f"{_letter}{_i}"] = len(COLORS)
-        COLORS.append(tuple(_color["rgb"]))
+        COLORS.append(tuple(bytes.fromhex(_color)))
 RGB = np.array(COLORS, dtype=np.uint8)
 NONE = -1
 OUTLINE = "U32"  # единый цвет контура всех спрайтов
@@ -165,9 +165,12 @@ class Cv:
     def ellipse(self, cx, cy, rx, ry, col):
         self.mask(m_ellipse(self.w, self.h, cx, cy, rx, ry), col)
 
-    def shade(self, m, colors, bias=0.0, cap=99, depth=1.0, noise=None):
-        """Закрашивает маску рядом оттенков по свету слева сверху."""
-        v = shade_values(m, cap, depth)
+    def shade(self, m, colors, bias=0.0, cap=99, depth=1.0, noise=None, form=None):
+        """Закрашивает маску рядом оттенков по свету слева сверху.
+
+        form — форма целиком, если маска лишь её часть: тогда швы и ремни не ломают объём.
+        """
+        v = shade_values(m if form is None else form, cap, depth)
         if noise is not None:
             v = v + noise
         n = len(colors)
@@ -222,10 +225,11 @@ def strip(frames):
 # --- части тела с пересчётом света --------------------------------------
 
 class Part:
-    def __init__(self, mask, colors, bias=0.0, cap=99, depth=1.0, fixed=None, noise=None):
+    def __init__(self, mask, colors, bias=0.0, cap=99, depth=1.0, fixed=None, noise=None, form=None):
         self.mask, self.colors, self.bias, self.cap, self.depth = mask, colors, bias, cap, depth
         self.fixed = fixed  # массив индексов цветов, которые не освещаются (глаза, стёкла)
         self.noise = noise
+        self.form = form
 
 
 class Figure:
@@ -235,8 +239,8 @@ class Figure:
         self.w, self.h = w, h
         self.parts = []
 
-    def add(self, mask, colors, bias=0.0, cap=99, depth=1.0, noise=None):
-        self.parts.append(Part(mask, colors, bias, cap, depth, noise=noise))
+    def add(self, mask, colors, bias=0.0, cap=99, depth=1.0, noise=None, form=None):
+        self.parts.append(Part(mask, colors, bias, cap, depth, noise=noise, form=form))
 
     def dot(self, x, y, col):
         self.dots([(x, y)], col)
@@ -253,9 +257,20 @@ class Figure:
         a[mask] = c(col)
         self.parts.append(Part(None, None, fixed=a))
 
-    def stamp(self, rows, x, y, key, lean=0):
-        """ASCII-штамп: буква -> (ряд оттенков, сдвиг) или строка-цвет без освещения."""
+    def stamp(self, rows, x, y, key, lean=0, whole=False):
+        """ASCII-штамп: буква -> (ряд оттенков, сдвиг) или строка-цвет без освещения.
+
+        whole — освещать весь штамп как одно тело, а не каждую букву отдельно.
+        """
         height = len(rows)
+        form = None
+        if whole:
+            form = m_empty(self.w, self.h)
+            for r, row in enumerate(rows):
+                dx = int(round(lean * (1 - r / max(1, height - 1))))
+                for q, v in enumerate(row):
+                    if v in key and 0 <= x + q + dx < self.w and 0 <= y + r < self.h:
+                        form[y + r, x + q + dx] = True
         for ch in dict.fromkeys("".join(rows)):
             if ch not in key:
                 continue
@@ -269,7 +284,7 @@ class Figure:
             if isinstance(val, str):
                 self.fixed_mask(m, val)
             else:
-                self.add(m, val[0], val[1] if len(val) > 1 else 0.0)
+                self.add(m, val[0], val[1] if len(val) > 1 else 0.0, form=form)
 
     def render(self, flip=False, lie=False, drop=0, outline=True, tint=None):
         cv = Cv(self.w, self.h)
@@ -287,7 +302,8 @@ class Figure:
                 cv.a[f != NONE] = f[f != NONE]
             else:
                 cv.shade(tr(p.mask), p.colors, p.bias, p.cap, p.depth,
-                         None if p.noise is None else tr(p.noise))
+                         None if p.noise is None else tr(p.noise),
+                         None if p.form is None else tr(p.form))
         if drop:
             cv.a = shift(cv.a, 0, drop, NONE)
         if tint is not None:
