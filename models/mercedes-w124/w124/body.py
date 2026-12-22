@@ -70,11 +70,14 @@ def outlines():
     bl, dr = B_SEAM[B_SEAM[:, 1] > zb + 4], DR_REAR[DR_REAR[:, 1] > 557]
     O['door_f'] = np.r_[S(p, dfu), S(p, FR_FRONT[1:]), S(p, bl[1:]), S(p, zc([2505., 2200, 1900, 1650, 1455]))]
     O['door_r'] = np.r_[S(p, rev(bl)), S(p, FR_REAR[1:]), S(p, dr[1:]), S(p, zc([3268., 3000, 2750, 2505]))]
-    lamp_top = r_(Rv(p, [(546, 838), (620, 838), (680, 839)]), S(p, [(4596, 841), (4542, 841)]))
-    lamp_side = S(p, [(4530, 832), (4505, 755), (4488, 680), (4491, 664), (4503, 657)])
-    lamp_bot = r_(S(p, [(4596, 652)]), Rv(p, [(680, 646)]))
+    # tail lamp: level edges round the corner of the wing, sampled by rays from inside it
+    ring = lambda a, b, za, zb, n=26: solve(p, np.c_[np.tile([4480., 500.], (n, 1)), np.linspace(za, zb, n)],
+                                            np.c_[np.cos(np.radians(np.linspace(a, b, n))), np.sin(np.radians(np.linspace(a, b, n))), np.zeros(n)], 20, 420)
+    lamp_top = ring(10.5, 73, 838, 841)
+    lamp_side = S(p, [(4545, 839.6), (4537, 836.4), (4531, 831), (4526.5, 822), (4505, 755), (4490.5, 690), (4488, 677), (4489.5, 667), (4495, 660), (4504, 656.4)])
+    lamp_bot = ring(72, -13, 654.5, 646.5)
     O['side'] = np.r_[S(p, FR_FRONT), S(p, FR_REAR[1:]), S(p, dr[1:]), S(p, zc([3272., 3300, 3330])), S(p, aru[2:]), S(p, zc([3960., 4150, 4300, 4450, 4560, 4640])),
-                      Rd(p, [(690, 556), (690, 640)]), rev(lamp_bot), rev(lamp_side), rev(lamp_top), Rd(p, rev(LID_DIAG[:2])), T(p, rev(SHUT_LID)[1:]),
+                      Rd(p, [(690, 556), (690, 640)]), rev(lamp_bot[lamp_bot[:, 1] > 678]), rev(lamp_side), rev(lamp_top), Rd(p, rev(LID_DIAG[:2])), T(p, rev(SHUT_LID)[1:]),
                       T(p, rev(BL_SIDE)[1:]), T(p, rev(BL_TOP[BL_TOP[:, 1] > 457.1])[1:]), T(p, rev(SEAM_ROOF)), T(p, rev(WS_SIDE)[1:]), T(p, [(1454, 728)])]
     ny = np.array([684, 600, 500, 420, 362.])
     O['hood'] = np.r_[T(p, [(205, 0), (205, 200), (206, 330), (207, 356)]), Fv(p, [(357, 772)]), Fv(p, np.c_[rev(ny), 0 * ny + 772]), T(p, SHUT_HOOD[1:]), T(p, rev(HOOD_REAR))]

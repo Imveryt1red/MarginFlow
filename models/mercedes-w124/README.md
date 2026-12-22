@@ -2,12 +2,14 @@
 
 Код, который строит модель седана W124 в Blender. Габариты взяты с листа с размерами (4868 × 1786 × 1425 мм, база 2831 мм), форма панелей снята с заводского чертежа в четырёх проекциях.
 
+Задние фонари и дворник сделаны не по листу, а по фотографиям машины до рестайлинга 1993 года.
+
 ## Сборка
 
 ```bash
 python3 -m venv venv && venv/bin/pip install bpy numpy scipy shapely
-venv/bin/python build.py out            # около 500 тысяч треугольников: .blend .glb .fbx .obj
-venv/bin/python build.py out --light    # около 54 тысяч треугольников
+venv/bin/python build.py out            # около 520 тысяч треугольников: .blend .glb .fbx .obj
+venv/bin/python build.py out --light    # около 55 тысяч треугольников
 venv/bin/python check.py full           # сверка с чертежом, поиск вывернутых граней
 ```
 

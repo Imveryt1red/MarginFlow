@@ -12,7 +12,7 @@ Q = dict(h=19., ds=13., bevel=3, seg=1.0, light=False)       # quality; build.py
 # details the light version does without
 SKIP = ('HeaterWire', 'Flute', 'GrilleFins', 'Gauge', 'CowlLouvre', 'JackCover', 'FuelFlap', 'Stalk', 'HeadrestPost', 'BrakeDisc', 'HandleInlay', 'BeltSeal', 'LockCylinder', 'RimDisc',
         'GrilleBadge', 'HeadlampCap', 'HeadlampBulb', 'Vent', 'Radio', 'WoodTrim', 'Armrest', 'SteeringStar', 'WasherJet', 'FrontArm', 'RearArm', 'PropShaft', 'TailPipeInner', 'IndicatorBezel',
-        'BootGripTrim', 'WiperRail', 'Aerial', 'BootLock', 'IntakeSlat1', 'IntakeSlat3', 'ExhaustPipe', 'Differential', 'CushionBolster', 'BackBolster', 'GearLever')
+        'BootGripTrim', 'WiperClaw', 'WiperYoke', 'WiperSpine', 'WiperPin', 'Aerial', 'BootLock', 'IntakeSlat1', 'IntakeSlat3', 'ExhaustPipe', 'Differential', 'CushionBolster', 'BackBolster', 'GearLever')
 
 
 def rdp(P, tol):

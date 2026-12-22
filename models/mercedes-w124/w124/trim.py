@@ -61,7 +61,14 @@ def screens(O):
         panel(nm + 'Seal', 'seal', f_cabin, top, [off(L, -1), off(L, -17)], gap=0, r=3, depth=12, offset=-1.5, h=0, ds=22)
         panel(nm, 'glass', f_cabin, top, [off(L, -10)], gap=0, r=.6, depth=4, offset=-5, h=45, ds=30, group='glass')
         M = dens(rounded(off(L, -7), 14, 5), 22)
-        strip(nm + 'Trim', 'chrome', f_cabin, top, M, 6, 4.5, -1, closed=True)
+        if nm == 'Windscreen':                    # plain rubber along the bottom, bright strip on the other three sides
+            low = M[:, 0] < np.interp(np.abs(M[:, 1]), WS_BOT[:, 1], WS_BOT[:, 0]) + 13
+            i = np.flatnonzero(~low & np.roll(low, 1))[0]
+            M, low = np.roll(M, -i, axis=0), np.roll(low, -i)
+            k = np.count_nonzero(~low)
+            strip('WindscreenRubber', 'seal', f_cabin, top, np.r_[M[k - 1:], M[:1]], 7, 3.5, -1)
+            strip(nm + 'Trim', 'chrome', f_cabin, top, M[:k], 6, 4.5, -1)
+        else: strip(nm + 'Trim', 'chrome', f_cabin, top, M, 6, 4.5, -1, closed=True)
     # heater wires of the rear window
     for i in range(9):
         t = .12 + .076 * i
@@ -83,18 +90,86 @@ def cowl():
         y = np.linspace(-520, 520, 26)
         x0, x1 = np.interp(np.abs(y), HOOD_REAR[:, 1], HOOD_REAR[:, 0]), np.interp(np.abs(y), WS_BOT[:, 1], WS_BOT[:, 0])
         strip(f'CowlLouvre{i}', 'seal', F, top, np.c_[x0 + (x1 - x0) * t, y], 4, 4)
-    # the W124's single wiper, parked
-    Fw = f_cabin
-    y = np.linspace(-215, 505, 30)
-    x = 1420 + SAG_W * y ** 2 - .035 * (y - 150)
-    strip('WiperBlade', 'seal', Fw, top, np.c_[x, y], 9, 14, 2)
-    strip('WiperRail', 'plastic', Fw, top, np.c_[x[5:-5] - 3, y[5:-5]], 6, 8, 15)
-    P = onto(top, Fw, [(1405, 60), (1412, 140), (1420 + SAG_W * 150 ** 2 - 3, 150)])
-    n = grad(Fw, P)
-    piv = np.array([1320, -20, 990.])
-    sweep('WiperArm', 'plastic', np.r_[[piv], P + n * [[24], [28], [27]]], rrect(17, 9, 3), up=(-.55, 0, .83))
-    V, F = lathe([(0, 34), (17, 32), (21, 24), (22, 0), (22, -30)], 24, 'z')
-    add('WiperPivot', 'plastic', V + piv - [0, 0, 18], F)
+
+
+def wiper():
+    """The W124's single wiper, parked on the driver's side: hub cover, hinged arm, 600 mm blade with its yokes."""
+    F, length = f_cabin, 600.
+    a, b = T(F, [(np.interp(35, WS_BOT[:, 1], WS_BOT[:, 0]) + 26, 35), (np.interp(612, WS_BOT[:, 1], WS_BOT[:, 0]) + 9, 612)])
+    n0 = grad(F, (a + b)[None] / 2)[0]
+
+    down = np.cross(n0, (b - a) / np.linalg.norm(b - a)); down *= -np.sign(down[0])
+
+    def glass(s):                                 # the blade follows the glass and gives a little towards its lower edge
+        s = np.atleast_1d(np.asarray(s, float))
+        o = a + (b - a) * (s / length)[:, None] + np.outer(9 * (1 - (2 * s / length - 1) ** 2), down)
+        return solve(F, o - 60 * n0, np.tile(n0, (len(s), 1)), 0, 160)
+
+    def at(s, w, h):
+        """Point at length s, w across the blade (towards the roof) and h above the glass."""
+        P = glass(s); n = grad(F, P); d = glass(np.asarray(s) + 1.) - glass(np.asarray(s) - 1.); d /= np.linalg.norm(d, axis=1, keepdims=True)
+        return P + np.cross(n, d) * np.reshape(w, (-1, 1)) + n * np.reshape(h, (-1, 1))
+
+    def rod(name, mat, s, h, prof):
+        s = np.asarray(s, float)
+        sweep(name, mat, at(s, 0 * s, h), prof, normals=grad(F, glass(s)))
+    s = np.linspace(0, length, 25)
+    rod('WiperRubber', 'seal', s, 0 * s, [(-.8, .4), (.8, .4), (1.4, 6), (4, 7), (4, 10), (-4, 10), (-4, 7), (-1.4, 6)])
+    rod('WiperSpine', 'plastic', s[1:-1], 0 * s[1:-1] + 11, rrect(7, 2))
+    bow = lambda c, r, n: (lambda t: (c + r * t, 1 - t ** 2))(np.linspace(-1, 1, n))
+    for i, c in enumerate((75, 225, 375, 525)):
+        q, k = bow(c, 48, 7); rod(f'WiperClawYoke{i}', 'plastic', q, 11.8 + 3.4 * k, rrect(8, 3, .8, 2))
+        for j, e in enumerate((-45, 45)): rod(f'WiperClaw{i}{j}', 'plastic', [c + e - 4, c + e + 4], [9.6, 9.6], rrect(11.5, 8, 1.5, 2))
+    for i, c in enumerate((150, 450)):
+        q, k = bow(c, 80, 9); rod(f'WiperYoke{i}', 'plastic', q, 16 + 3.6 * k, rrect(9.5, 3.6, 1, 2))
+    # main bridge with its row of slots
+    plate = Polygon(rrect(316, 13, 5, 4, (300, 0)))
+    for c in () if Q.get('light') else np.r_[np.arange(158, 270, 20), np.arange(346, 450, 20)]:
+        plate = plate.difference(Polygon(rrect(13, 6, 2, 2, (c, 0))))
+    V, faces = extrude(plate, 4.5, .8, 1, 24)
+    add('WiperBridge', 'plastic', at(V[:, 0], V[:, 1], V[:, 2] + 18.5 + 6 * (1 - ((V[:, 0] - 300) / 158) ** 2)), faces)
+    rod('WiperClip', 'plastic', [278, 322], [27, 27], rrect(17, 11, 3, 3))
+
+    # hub cover: a chamfered block on the eccentric gear, half hidden by the bonnet
+    hub, hinge = np.array([1300., -6, 981]), np.array([1341., 140, 1011])          # tops of the cover and of the hinge
+    e1 = (hinge - hub) / np.linalg.norm(hinge - hub)
+    n = np.array([-.42, 0, 1]); n -= (n @ e1) * e1; n /= np.linalg.norm(n)
+    e2 = np.cross(n, e1) * -1
+    e2 *= np.sign(e2[0])
+    loc = lambda u, v, h: hub + np.outer(u, e1) + np.outer(v, e2) + np.outer(h, n)
+    L = np.array([(-64, -34), (-46, -56), (38, -58), (62, -38), (66, 22), (44, 37), (-48, 36), (-64, 20)], float)
+    L = dens(rounded(L, 20, 6), 400); mid = np.array([1., -10])
+    rows = [loc(*(mid + (L - mid) * (1 - ins / np.array([65., 47]))).T, 0 * L[:, 0] + h)
+            for ins, h in ((6, -17), (0, -15), (0, -8), (1.5, -5), (9, -1.2), (13, 0), (28, 1.4))]
+    R = np.array([np.r_[r, r[:1]] for r in rows])
+    loft('WiperCover', 'plastic', R, flip=True, smooth=40)
+    add('WiperCoverTop', 'plastic', rows[-1], [tuple(range(len(L)))], turn=True)
+    V, faces = lathe([(0, 0), (40, 0), (40, -60)], 28, 'z')
+    add('WiperHub', 'plastic', V + loc([0.], [0.], [-14.]), faces)
+
+    def bar(name, P, N, w, t, r=3.):
+        """Flat bar through the points P (middle of its top), w wide and t thick."""
+        P, N = np.asarray(P, float), np.asarray(N, float)
+        d = np.gradient(P, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True)
+        N = N - (N * d).sum(1, keepdims=True) * d; N /= np.linalg.norm(N, axis=1, keepdims=True)
+        S_ = np.cross(N, d)
+        R = []
+        for q, g, l, wi, ti in zip(P, N, S_, w, t):
+            c = rrect(wi, ti, min(r, ti * .4), 3, (0, -ti / 2)); c = np.r_[c, c[:1]]
+            R.append(q + np.outer(c[:, 0], l) + np.outer(c[:, 1], g))
+        loft(name, 'plastic', R)
+        add(name + 'End0', 'plastic', R[0][:-1], [tuple(range(len(R[0]) - 1))], turn=True)
+        add(name + 'End1', 'plastic', R[-1][:-1], [tuple(range(len(R[0]) - 1))])
+    u = np.array([46., 80, 110, 134]); D = np.linalg.norm(hinge - hub)
+    bar('WiperStub', loc(u * D / 146, 0 * u - 4, [-3, -1.5, -.6, 0]), np.tile(n, (4, 1)), [52, 50, 48, 46], [13, 14, 15, 15])
+    end = at([318.], [0.], [34.5])[0]; ne = grad(F, end[None])[0]
+    ctl = np.array([hinge - e2 * 4 + e1 * 3, hinge - e2 * 3 + e1 * 40 + n * 2, hinge * .45 + end * .55 + n * 5, end])
+    P = curve(ctl, 18)
+    k = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; k /= k[-1]
+    bar('WiperArm', P, n * (1 - k[:, None]) + ne * k[:, None], np.interp(k, [0, .22, .5, .72, 1], [46, 43, 31, 17, 14]), np.interp(k, [0, .3, .7, 1], [15, 14, 8, 6]))
+    V, faces = lathe([(0, -26), (5, -26), (5, 26), (0, 26)], 14, 'y')
+    pin = hinge - e2 * 4 - n * 7
+    add('WiperPin', 'steel', pin + V[:, :1] * e1 + V[:, 1:2] * e2 + V[:, 2:] * n, faces, turn=True)
 
 
 # ------------------------------------------------------------------------------------------------ handles

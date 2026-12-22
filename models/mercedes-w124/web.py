@@ -26,7 +26,7 @@ def main(src, dst, samples=48):
         bpy.context.view_layer.objects.active = L[0]
         if len(L) > 1: bpy.ops.object.join()
         L[0].name = f'{g or "body"}_{m}'; car.append(L[0])
-    clear = [o for o in car if o.data.materials[0].name in ('glass', 'lens')]
+    clear = [o for o in car if o.data.materials[0].name.startswith(('glass', 'lens'))]
     # ground sheet that receives the contact shadow
     bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=84, y_segments=144, size=.5)
     for v in bm.verts: v.co.x *= 4.6; v.co.y *= 7.8

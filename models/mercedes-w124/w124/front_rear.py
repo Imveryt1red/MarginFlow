@@ -259,33 +259,140 @@ def lamps(O):
         panel(f'IndicatorRib{i}', 'amber', p, ch, [np.array(g.simplify(.3).exterior.coords)[:-1]], gap=0, r=7, depth=3, offset=1.2, h=16, ds=11, mirror=True, group='lamps')
     panel('IndicatorBezel', 'seal', p, ch, [off_uv(I, 1.5), off_uv(I, -3.5)], gap=0, r=1.5, depth=14, offset=-4, h=0, ds=20, mirror=True, group='lamps')
 
-    # --- tail lamps: 4 rows, amber/white over red as on the drawing
-    L = CAPT.inv(O['lamp_r'])
-    lamp = Polygon(L).buffer(0)
-    panel('TailLampBase', 'seal', p, CAPT, [off_uv(L, -1)], gap=1, r=3, depth=22, offset=-3, h=30, ds=20, mirror=True, group='lamps')
-    zz = np.linspace(585, 905, 14)
-    vline = lambda y: CAPT.inv(Rv(p, np.c_[0 * zz + y, zz]))
-    def hline(z):
-        a = Rv(p, np.c_[np.linspace(330, 680, 14), np.full(14, z)]); b = S(p, np.c_[np.linspace(4600, 4440, 8), np.full(8, z)])
-        return CAPT.inv(np.r_[a, b])
-    rowsz = [600, 694, 742, 790, 880]
-    cols = [330, 556, 612, 664]
-    hl = [hline(z) for z in rowsz]
-    vl = [vline(y) for y in cols]
-    out = np.sign(vl[3][:, 0].mean() - vl[2][:, 0].mean()) * 700           # chart direction towards the wing
+    tail_lamps(O)
 
-    def colpoly(i):
-        a = vl[i]
-        return Polygon(np.r_[a, vl[i + 1][::-1] if i < 3 else a[::-1] + [out, 0]])
-    palette = {0: ['red'] * 4, 1: ['red'] * 4, 2: ['red', 'red', 'white_lens', 'amber'], 3: ['red', 'red', 'white_lens', 'amber']}
-    for r in range(4):
-        band = Polygon(np.r_[hl[r], hl[r + 1][::-1]]).buffer(0)
-        for c in range(4):
-            g = lamp.buffer(-5).intersection(band).intersection(colpoly(c).buffer(0)).buffer(-2.2)
-            g = max(g.geoms, key=lambda q: q.area) if hasattr(g, 'geoms') else g
-            if g.is_empty or g.area < 150: continue
-            q = np.array(g.simplify(.3).exterior.coords)[:-1]
-            panel(f'TailLens{r}{c}', palette[r][c], p, CAPT, [q], gap=0, r=6.5, depth=4, offset=4.5, h=16, ds=10, mirror=True, group='lamps')
+
+# Tail lamp of the cars built before the 1993 facelift. Heights of the seven lens bands, from the drawing (bottom to top);
+# bands 1, 3 and 5 are recessed so that the raised ones between them keep the lens clean on the road.
+TAIL_Z = (666.5, 688, 710.5, 733, 755, 776.5, 799, 819)
+TAIL_HI, TAIL_LO = 4.2, -7.2
+TAIL_SPLIT = 618.                                                         # joint between reversing lamp and indicator
+TAIL_BLOCK = (-68., 27.)                                                  # bright brake lamp block, measured from that joint
+
+
+def grid(name, mat, P, **kw):
+    """Quads through a grid of points; quads that have collapsed are left out."""
+    k, m = P.shape[:2]
+    i = np.arange(k * m).reshape(k, m)
+    q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
+    V = P.reshape(-1, 3)
+    A = np.linalg.norm(np.cross(V[q[:, 2]] - V[q[:, 0]], V[q[:, 3]] - V[q[:, 1]]), axis=1) / 2
+    F = []
+    for f in q[A > .02]:
+        f = [a for a, b in zip(f, np.roll(f, -1)) if np.linalg.norm(V[a] - V[b]) > 1e-3]
+        if len(f) > 2: F.append(tuple(int(a) for a in f))
+    V, _, F = compact(V, None, F)
+    add(name, mat, V, F, **kw)
+
+
+def tail_lamps(O):
+    p, light = f_paint, bool(Q.get('light'))
+    kw = dict(mirror=True, group='lamps')
+    L = CAPT.inv(O['lamp_r'])
+    inner = Polygon(off_uv(L, -5))
+    # horizontal sections: rays from a point inside the wing, sorted by the arc length from the joint
+    phi = np.radians(np.linspace(-27, 97, 125))
+
+    def ray(z, a, d):
+        z, a, d = (q.ravel() for q in np.broadcast_arrays(np.asarray(z, float), a, d))
+        D = np.c_[np.cos(a), np.sin(a), 0 * a]
+        return solve(lambda *q: p(*q) - d, np.c_[0 * a + 4480., 0 * a + 500., z], D, 20, 420)
+
+    zt = np.linspace(TAIL_Z[0] - 1, TAIL_Z[-1] + 1, 32)
+    table = []
+    for P in ray(zt[:, None], phi[None], 0.).reshape(len(zt), len(phi), 3):
+        s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+        j = np.argmax(P[:, 1])
+        s -= np.interp(TAIL_SPLIT, P[:j, 1], s[:j])
+        uv = CAPT.inv(P); line = LineString(uv)
+        cut = line.intersection(inner)
+        cut = max(cut.geoms, key=lambda g: g.length) if hasattr(cut, 'geoms') else cut
+        t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(uv, axis=0), axis=1))]
+        table.append(np.r_[s, np.sort([np.interp(line.project(shapely.Point(cut.coords[i])), t, s) for i in (0, -1)])])
+    table = np.array(table)
+
+    def section(z):
+        """Arc lengths of the rays at height z and the two ends of the lens."""
+        i = np.clip(np.searchsorted(zt, z) - 1, 0, len(zt) - 2)
+        w = (z - zt[i]) / (zt[i + 1] - zt[i])
+        r = table[i] * (1 - w) + table[i + 1] * w
+        return r[:-2], r[-2], r[-1]
+
+    def points(z, s, d):
+        """Grid of points: rows at heights z, arc lengths s, depths d."""
+        a = np.array([np.interp(q, section(h)[0], phi) for h, q in zip(z, s)])
+        return ray(np.asarray(z)[:, None], a, d).reshape(*a.shape, 3)
+
+    hi, lo, deep = TAIL_HI, TAIL_LO, TAIL_LO - 7
+    edge = [(0, deep), (.05, hi - 2.4), (.7, hi - .8), (2.2, hi)] if not light else [(0, deep), (.05, hi)]
+    step = [(3, 0), (1.3, .5), (.35, 1.5), (0, 3.2)] if not light else [(0, 0)]     # rounding of the raised bands: inset, drop
+
+    def lens(name, mat, k0, k1, s0=None, s1=None):
+        """One moulding from band k0 to k1; s0/s1 = straight joint in place of the end of the lamp."""
+        rows = []                                                         # height, depth from the bands, cap from the outer edge
+        for k in range(k0, k1 + 1):
+            z0, z1 = TAIL_Z[k], TAIL_Z[k + 1]
+            if k % 2:
+                rows += [(z0 + .8, lo, 99), (z1 - .8, lo, 99)]
+                if k == k0: rows.insert(0, (z0, hi - 3.2, 99))
+                if k == k1: rows.append((z1 - .05, lo, 99))
+            else:
+                up = [(z0 + i, hi - d, 99) for i, d in step[::-1]] if k else [(z0 + i, 99, d) for i, d in edge]
+                dn = [(z1 - i, hi - d, 99) for i, d in step] if k < 6 else [(z1 - i, 99, d) for i, d in edge[::-1]]
+                rows += up + dn
+        flange = [(5.6, hi), (6.6, hi - .6), (7.4, hi - 3), (7.9, lo)] if not light else [(6, hi), (7, lo)]
+        S_, D_ = [], []
+        for z, dz, cap in rows:
+            s, a, b = section(z)
+            a, b = a if s0 is None else s0, b if s1 is None else s1
+            ea = [(a + i, 99, d) for i, d in edge] + [(a + i, d, 99) for i, d in flange] if s0 is None else [(a, -99, 99)]
+            eb = [(b - i, 99, d) for i, d in edge] + [(b - i, d, 99) for i, d in flange] if s1 is None else [(b, -99, 99)]
+            n = max(2, int(np.ceil((section(TAIL_Z[k0])[2] - section(TAIL_Z[k0])[1]) * (1 if s0 is None and s1 is None else .5) / (60 if light else 14))))
+            m = np.linspace(ea[-1][0], eb[-1][0], n + 1)[1:-1]
+            c = np.array(ea + [(q, -99, 99) for q in m] + eb[::-1])
+            dz = hi if dz == 99 else dz
+            S_.append(c[:, 0]); D_.append(np.minimum(np.minimum(np.maximum(dz, np.where(c[:, 1] > 90, hi, c[:, 1])), c[:, 2]), cap))
+        grid(name, mat, points([r[0] for r in rows], S_, np.array(D_)), smooth=40, **kw)
+
+    lens('TailLensRed', 'lens_red', 0, 3)
+    lens('TailLensAmber', 'lens_amber', 4, 6, s0=.5)
+    lens('TailLensWhite', 'lens', 4, 6, s1=-.5)
+
+    # fluted optics behind the smooth lens
+    def optics(name, mat, k, s0, s1, pitch=5., depth=1.1, diamond=False):
+        up = k % 2 == 0
+        z = np.linspace(TAIL_Z[k] + 1, TAIL_Z[k + 1] - 1, 9 if diamond else 3)
+        d = (hi if up else lo) - 3.4
+        ins = 2.5 if up else 8.5
+        a = min(section(q)[1] for q in z) if s0 is None else s0
+        b = max(section(q)[2] for q in z) if s1 is None else s1
+        n = max(1, int(round((b - a) / pitch)))
+        if light: u = np.linspace(a, b, max(2, n // 9 + 1))
+        else: u = np.linspace(a, b, 2 * n + 1)
+        z = z[[0, -1]] if light else z
+        S_, D_ = [], []
+        for i, q in enumerate(z):
+            _, l, r = section(q)
+            S_.append(np.clip(u, l + ins if s0 is None else -999, r - ins if s1 is None else 999))
+            D_.append(d - (0 * u if light else depth * ((np.arange(len(u)) + (i if diamond else 0)) % 2)))
+        grid(name, mat, points(z, S_, np.array(D_)), smooth=25, **kw)
+
+    for k in range(7):
+        if k < 4:
+            optics(f'TailOptic{k}Inner', 'optic_red', k, None, TAIL_BLOCK[0] - .6)
+            optics(f'TailOptic{k}Brake', 'optic_brake', k, *TAIL_BLOCK, pitch=5.2, depth=1.4, diamond=not light)
+            optics(f'TailOptic{k}Outer', 'optic_red', k, TAIL_BLOCK[1] + .6, None)
+        else:
+            optics(f'TailOptic{k}White', 'optic_white', k, None, -.8)
+            optics(f'TailOptic{k}Amber', 'optic_amber', k, .8, None)
+
+    # black frame round the lens and the back of the housing
+    zz = np.linspace(TAIL_Z[0] - .4, TAIL_Z[-1] + .4, 16)
+    ends = points(zz, [np.array(section(z)[1:]) + [-.4, .4] for z in zz], 0.)
+    rim = [points([z], [np.linspace(*section(z)[1:], 40)[1:-1]], 0.)[0] for z in zz[[0, -1]]]
+    hole = CAPT.inv(np.r_[ends[:, 0], rim[1], ends[::-1, 1], rim[0][::-1]])
+    panel('TailLampFrame', 'trim_black', p, CAPT, [off_uv(L, -1), hole], gap=0, r=2.6, depth=14, offset=.8, h=0, ds=16, **kw)
+    panel('TailLampBack', 'black', p, CAPT, [off_uv(L, -3)], gap=0, r=1, depth=4, offset=deep - 1, h=40, ds=30, **kw)
 
 
 def off_(P, d):

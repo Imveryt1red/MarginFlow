@@ -26,7 +26,7 @@ def run(task, q):
     if task.startswith('body:'):
         body.build(task[5:])
     else:
-        {'side_glass': trim.side_glass, 'screens': lambda: trim.screens(body.outlines()), 'cowl_small': lambda: (trim.cowl(), trim.small()), 'handles': trim.handles,
+        {'side_glass': trim.side_glass, 'screens': lambda: trim.screens(body.outlines()), 'cowl_small': lambda: (trim.cowl(), trim.wiper(), trim.small()), 'handles': trim.handles,
          'mirrors': trim.mirrors, 'bumpers': fr.bumpers, 'grille': fr.grille, 'headlamps': lambda: fr.lamps(body.outlines()), 'badges': lambda: (fr.badges(), fr.boot_details()),
          'wheels': wheels.build, 'liners': lambda: (cabin.liners(), cabin.wells(), cabin.underbody()), 'interior': cabin.interior}[task]()
     out = (task, time.time() - t, list(mk.PARTS))
