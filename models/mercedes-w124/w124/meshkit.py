@@ -63,10 +63,11 @@ def add(name, mat, V, F, N=None, group='body', raw=False, smooth=35., mirror=Fal
             N = N / np.c_[jx, 0 * jx + KY, 0 * jx + KZ]
             N /= np.linalg.norm(N, axis=1, keepdims=True)
         V = W
-    PARTS.append(dict(name=name + ('_L' if mirror else ''), mat=mat, V=V, F=F, N=N, group=group, smooth=smooth))
+    PARTS.append(dict(name=name + ('_L' if mirror else ''), mat=mat.replace('@', 'l'),              # @ in a material = side of the car
+                       V=V, F=F, N=N, group=group, smooth=smooth))
     if mirror:
         m = np.array([1, -1, 1.])
-        PARTS.append(dict(name=name + '_R', mat=mat, V=V * m, F=[f[::-1] for f in F], N=None if N is None else N * m, group=group, smooth=smooth))
+        PARTS.append(dict(name=name + '_R', mat=mat.replace('@', 'r'), V=V * m, F=[f[::-1] for f in F], N=None if N is None else N * m, group=group, smooth=smooth))
 
 
 # ------------------------------------------------------------------- polylines

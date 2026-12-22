@@ -36,7 +36,7 @@ def liners():
     patch('LinerQuarter', 'black', b, top, sbox(3550, 640, 4060, 770), -19, 50, 'under', True)
     patch('LinerTail', 'black', b, PlaneX(1, 4100, 0, 1400), sbox(-640, 560, 640, 940), -19, 70, 'under')
     c = f_cabin
-    patch('Headlining', 'dial', c, top, Polygon(np.r_[rev(WS_TOP), SEAM_ROOF, rev(BL_TOP[:14])][:, :2].tolist() + (np.r_[rev(WS_TOP), SEAM_ROOF, rev(BL_TOP[:14])][::-1] * [1, -1]).tolist()).buffer(0).buffer(-6), -24, 70, turn=True)
+    patch('Headlining', 'headliner', c, top, Polygon(np.r_[rev(WS_TOP), SEAM_ROOF, rev(BL_TOP[:14])][:, :2].tolist() + (np.r_[rev(WS_TOP), SEAM_ROOF, rev(BL_TOP[:14])][::-1] * [1, -1]).tolist()).buffer(0).buffer(-6), -24, 70, turn=True)
     rail = np.r_[FR_FRONT, FR_REAR[1:]]
     win = Polygon(np.r_[rail, [[3548, 905], [1495, 895]]]).buffer(0)
     fr = win.difference(Polygon(HOLE_F).buffer(-8)).difference(Polygon(HOLE_R).buffer(-8))
@@ -84,7 +84,7 @@ def floor():
     x = np.linspace(1470, 3280, 13); yd = y_side(x, 0 * x + 300, False) - 55         # sill, closes the slot between floor and doors
     up = [np.c_[x, 0 * x + 742, 0 * x + 263], np.c_[x, yd - 14, 0 * x + 270], np.c_[x, yd, 0 * x + 300]]
     loft('SillTrim', 'carpet', up + [r - [0, 0, 5] for r in up[::-1]], mirror=True, close_v=True, **IN)
-    f = lambda nm, x, y, w, l: softbox('FloorMat' + nm, 'dash', (x, y, 264), (l, w, 6), 2.9, 3, **IN)
+    f = lambda nm, x, y, w, l: softbox('FloorMat' + nm, 'mat', (x, y, 264), (l, w, 6), 2.9, 3, **IN)
     for s in (-1, 1):
         f(f'F{s}', 1800, s * 395, 430, 420); f(f'R{s}', 2650, s * 380, 440, 260)
-        for k in range(9): softbox('FloorMatRib', 'dash', (1660 + 35 * k, s * 395, 267.5), (12, 360, 4), 1.9, 3, **IN)
+        for k in range(9): softbox('FloorMatRib', 'mat', (1660 + 35 * k, s * 395, 267.5), (12, 360, 4), 1.9, 3, **IN)

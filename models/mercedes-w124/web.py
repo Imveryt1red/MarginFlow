@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """GLB for the web viewer: the model of build.py plus baked ambient occlusion in vertex colours and a ground shadow.
+The pictures stay outside the GLB, so that both versions of the model share them.
 
 python web.py OUTDIR/mercedes-w124.blend viewer/w124.glb
 """
-import sys
+import json, struct, sys
 import bpy, bmesh
 import numpy as np
 
 
-SOFT = ('leather', 'interior', 'carpet', 'dash', 'dial', 'piping', 'wood')      # broad cabin surfaces, where sampling noise would show as stains
+SOFT = ('leather', 'interior', 'carpet', 'dash', 'headliner', 'piping', 'wood')      # broad cabin surfaces, where sampling noise would show as stains
 
 
 def smooth(me, c, n=10):
@@ -23,16 +24,31 @@ def smooth(me, c, n=10):
     return c.astype('f')
 
 
+def strip(path):
+    """Take the pictures out of a GLB and keep the texture coordinates."""
+    b = open(path, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + n]); data = b[28 + n:]
+    gone = {i['bufferView'] for i in j.pop('images', [])}; out = b''; new = {}; views = []
+    for k, v in enumerate(j['bufferViews']):
+        if k in gone: continue
+        out += b'\0' * (-len(out) % 4); a = v.get('byteOffset', 0); new[k] = len(views); views.append({**v, 'byteOffset': len(out)}); out += data[a:a + v['byteLength']]
+    for a in j['accessors']: a['bufferView'] = new[a['bufferView']]
+    for m in j['materials']:
+        m.pop('normalTexture', None); m['pbrMetallicRoughness'].pop('baseColorTexture', None)
+    for k in ('textures', 'samplers'): j.pop(k, None)
+    out += b'\0' * (-len(out) % 4); j['bufferViews'] = views; j['buffers'] = [{'byteLength': len(out)}]; t = json.dumps(j, separators=(',', ':'), ensure_ascii=False).encode(); t += b' ' * (-len(t) % 4)
+    open(path, 'wb').write(struct.pack('<4sII', b'glTF', 2, 28 + len(t) + len(out)) + struct.pack('<I4s', len(t), b'JSON') + t + struct.pack('<I4s', len(out), b'BIN\0') + out)
+
+
 def main(src, dst, samples=48):
     bpy.ops.wm.open_mainfile(filepath=src)
     s = bpy.context.scene
     for o in [o for o in bpy.data.objects if o.type in ('LIGHT', 'CAMERA') or o.name == 'floor']:
         bpy.data.objects.remove(o)
     car = [o for o in bpy.data.objects if o.type == 'MESH']
-    # one mesh per material (and per wheel): fewer bakes here, fewer draw calls in the browser
+    # one mesh per material and moving node: fewer bakes here, fewer draw calls in the browser
     sets = {}
     for o in car:
-        g = o.parent.name if 'wheel' in o.parent.name else ''
+        g = o.parent.name if o.parent.name.startswith(('mov_', 'grp_wheel')) else ''
         sets.setdefault((g, o.data.materials[0].name), []).append(o)
     car = []
     for (g, m), L in sets.items():
@@ -67,7 +83,8 @@ def main(src, dst, samples=48):
         if o.data.materials[0].name in SOFT: c = smooth(o.data, c.reshape(-1, 4)).ravel()
         a.data.foreach_set('color', c)
     for o in clear: o.hide_render = False
-    bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_animations=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True)
+    bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_animations=False, export_image_format='AUTO', export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True)
+    strip(dst)
 
 
 if __name__ == '__main__':

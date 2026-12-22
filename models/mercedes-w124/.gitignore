@@ -1,3 +1,6 @@
 __pycache__/
 out/
 viewer/*.glb
+viewer/*.jpg
+viewer/*.wav
+viewer/w124-rig.json

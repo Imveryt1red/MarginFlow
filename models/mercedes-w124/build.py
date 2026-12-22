@@ -60,9 +60,10 @@ def main(argv):
     name = 'mercedes-w124' + ('-light' if light else '')
     P = collect('light' if light else 'full')
     import bpy
-    from w124 import scene, meshkit as mk
+    from w124 import scene, textures, meshkit as mk
     mk.PARTS[:] = P
     os.makedirs(out, exist_ok=True)
+    scene.PICTURES.update(textures.write(out + ('/light' if light else ''), light))
     scene.reset()
     objs = scene.realize()
     scene.hierarchy(objs)

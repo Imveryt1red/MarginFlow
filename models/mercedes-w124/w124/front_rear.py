@@ -236,9 +236,10 @@ def lamps(O):
         V, F = lathe(np.c_[r * t, 62 * (1 - t ** 2)], int(48 * fs), 'x')
         # tilt the rim into the surround plane
         V[:, 0] += .405 * V[:, 2] * np.repeat([t], int(48 * fs), 0).ravel()
-        add('HeadlampBowl' + nm, 'reflector', V + c, F, group='lamps', mirror=True, smooth=60)
+        add('HeadlampBowl' + nm, 'lamp_main_bowl' if nm == 'Main' else 'lamp_fog_bowl', V + c, F, group='lamps', mirror=True, smooth=60)
         V, F = lathe([(0, 4), (7, 6), (10.5, 12), (11, 40), (8, 60)], 20, 'x')
-        add('HeadlampBulb' + nm, 'bulb', V + c, F, group='lamps', mirror=True, turn=True)
+        add('HeadlampBulb' + nm, 'lamp_main_bulb' if nm == 'Main' else 'lamp_fog_bulb', V + c, F, group='lamps', mirror=True, turn=True)
+        if nm == 'Main': add('SideLampBulb', 'lamp_side_bulb', V * [.62, .5, .5] + c + [14, 0, -42], F, group='lamps', mirror=True, turn=True)
         V, F = lathe([(0, 0), (10, 1.5), (14, 6), (14.5, 14)], 24, 'x')
         add('HeadlampCap' + nm, 'chrome', V + c - [4, 0, 0], F, group='lamps', mirror=True, turn=True)
     # housing walls
@@ -248,7 +249,7 @@ def lamps(O):
     ch = Capsule(620, 3400, 330, 640)
     I = ch.inv(O['ind'])
     ind = Polygon(I).buffer(0)
-    panel('IndicatorBase', 'amber', p, ch, [off_uv(I, -3)], gap=1, r=3, depth=12, offset=-5.5, h=24, ds=16, mirror=True, group='lamps')
+    panel('IndicatorBase', 'lamp_turn_@_front', p, ch, [off_uv(I, -3)], gap=1, r=3, depth=12, offset=-5.5, h=24, ds=16, mirror=True, group='lamps')
     hz = lambda z: ch.inv(np.r_[Fv(p, np.c_[np.linspace(600, 720, 9), np.full(9, z)]), S(p, np.c_[np.linspace(262, 420, 9), np.full(9, z)])])
     for i in range(6):                                                    # six lens ribs
         z0 = 577 + 191 / 6 * i
@@ -256,7 +257,7 @@ def lamps(O):
         g = ind.buffer(-4).intersection(Polygon(np.r_[lo, hi[::-1]]).buffer(0)).buffer(-1.2)
         g = max(g.geoms, key=lambda q: q.area) if hasattr(g, 'geoms') else g
         if g.area < 200: continue
-        panel(f'IndicatorRib{i}', 'amber', p, ch, [np.array(g.simplify(.3).exterior.coords)[:-1]], gap=0, r=7, depth=3, offset=1.2, h=16, ds=11, mirror=True, group='lamps')
+        panel(f'IndicatorRib{i}', 'lamp_turn_@_front', p, ch, [np.array(g.simplify(.3).exterior.coords)[:-1]], gap=0, r=7, depth=3, offset=1.2, h=16, ds=11, mirror=True, group='lamps')
     panel('IndicatorBezel', 'seal', p, ch, [off_uv(I, 1.5), off_uv(I, -3.5)], gap=0, r=1.5, depth=14, offset=-4, h=0, ds=20, mirror=True, group='lamps')
 
     tail_lamps(O)
@@ -379,12 +380,12 @@ def tail_lamps(O):
 
     for k in range(7):
         if k < 4:
-            optics(f'TailOptic{k}Inner', 'optic_red', k, None, TAIL_BLOCK[0] - .6)
-            optics(f'TailOptic{k}Brake', 'optic_brake', k, *TAIL_BLOCK, pitch=5.2, depth=1.4, diamond=not light)
-            optics(f'TailOptic{k}Outer', 'optic_red', k, TAIL_BLOCK[1] + .6, None)
+            optics(f'TailOptic{k}Inner', 'lamp_tail_in_@', k, None, TAIL_BLOCK[0] - .6)
+            optics(f'TailOptic{k}Brake', 'lamp_brake', k, *TAIL_BLOCK, pitch=5.2, depth=1.4, diamond=not light)
+            optics(f'TailOptic{k}Outer', 'lamp_tail_out', k, TAIL_BLOCK[1] + .6, None)
         else:
-            optics(f'TailOptic{k}White', 'optic_white', k, None, -.8)
-            optics(f'TailOptic{k}Amber', 'optic_amber', k, .8, None)
+            optics(f'TailOptic{k}White', 'lamp_reverse', k, None, -.8)
+            optics(f'TailOptic{k}Amber', 'lamp_turn_@_rear', k, .8, None)
 
     # black frame round the lens and the back of the housing
     zz = np.linspace(TAIL_Z[0] - .4, TAIL_Z[-1] + .4, 16)

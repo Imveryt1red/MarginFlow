@@ -3,7 +3,7 @@ import os, tempfile
 import bpy, bmesh, math
 import numpy as np
 from mathutils import Vector
-from . import meshkit as mk
+from . import meshkit as mk, textures
 
 
 def lin(h):
@@ -28,14 +28,8 @@ MATS = {
     'glass': ('#20262a', 0, .03, dict(alpha=.42)),
     'lens': ('#f2f5f7', 0, .04, dict(alpha=.15)),
     'reflector': ('#e8e9ec', 1, .12, {}),
-    'bulb': ('#fff6e0', 0, .2, dict(emit=.6)),
-    'amber': ('#d9781a', 0, .16, dict(coat=.6, emit=.10)),
     'lens_red': ('#a60d18', 0, .05, dict(alpha=.5)),
     'lens_amber': ('#d9660c', 0, .05, dict(alpha=.42)),
-    'optic_red': ('#8a0f18', .5, .3, dict(emit=.05)),
-    'optic_brake': ('#d81c1c', .3, .3, dict(emit=.14)),
-    'optic_amber': ('#f27a10', .4, .28, dict(emit=.12)),
-    'optic_white': ('#e9ebe8', .25, .25, dict(emit=.12)),
     'trim_black': ('#0c0c0e', 0, .2, {}),
     'mirror': ('#c8ccd0', 1, .03, {}),
     'interior': ('#77767b', 0, .75, {}),
@@ -49,20 +43,45 @@ MATS = {
     'switch': ('#151518', 0, .38, {}),
     'key': ('#2a2a30', 0, .42, {}),
     'hub': ('#7a7d85', 0, .5, {}),
-    'print': ('#f1f1ec', 0, .6, dict(emit=.25)),
-    'needle': ('#f6cf1c', 0, .5, dict(emit=.3)),
-    'needle_red': ('#d8322a', 0, .5, dict(emit=.2)),
-    'lamp_red': ('#dd2a1d', 0, .4, dict(emit=.35)),
-    'lamp_amber': ('#f2a21a', 0, .4, dict(emit=.3)),
-    'lamp_green': ('#27c469', 0, .4, dict(emit=.4)),
-    'lamp_blue': ('#2f5fe0', 0, .4, dict(emit=.35)),
-    'lcd': ('#a9b51f', 0, .3, dict(emit=.3)),
-    'hazard': ('#d3170f', 0, .22, dict(coat=.5)),
+    'print': ('#f1f1ec', 0, .6, {}),
+    'tint_red': ('#dd2a1d', 0, .4, {}),
+    'tint_amber': ('#f2a21a', 0, .4, {}),
+    'tint_green': ('#27c469', 0, .4, {}),
+    'tint_blue': ('#2f5fe0', 0, .4, {}),
+    'figures': ('#f1f1ec', 0, .6, {}),                        # instruments: these three light up together
+    'figures_red': ('#d8322a', 0, .5, {}),
+    'needle': ('#f6cf1c', 0, .5, {}),
+    'lamp_main_bowl': ('#e8e9ec', 1, .12, {}),                # lamps: each circuit has its own material, dark until it is lit
+    'lamp_main_bulb': ('#fff6e0', 0, .2, dict(emit=.3)),
+    'lamp_fog_bowl': ('#e8e9ec', 1, .12, {}),
+    'lamp_fog_bulb': ('#fff6e0', 0, .2, dict(emit=.3)),
+    'lamp_side_bulb': ('#fff6e0', 0, .2, dict(emit=.3)),
+    'lamp_turn_@_front': ('#d9781a', 0, .16, dict(coat=.6, emit=.10)),
+    'lamp_turn_@_rear': ('#f27a10', .4, .28, dict(emit=.12)),
+    'lamp_tail_in_@': ('#8a0f18', .5, .3, dict(emit=.05)),
+    'lamp_tail_out': ('#8a0f18', .5, .3, dict(emit=.05)),
+    'lamp_brake': ('#d81c1c', .3, .3, dict(emit=.14)),
+    'lamp_reverse': ('#e9ebe8', .25, .25, dict(emit=.12)),
+    'lamp_dome': ('#e9ebe8', .05, .3, {}),
+    'lamp_hazard': ('#d3170f', 0, .22, dict(coat=.5)),
+    'lamp_radio_lcd': ('#3c4016', 0, .3, {}),
+    'lamp_radio_led': ('#4a1210', 0, .4, {}),
+    **{'lamp_tell_' + n: (c, 0, .32, {}) for n, c in (('turn_l', '#0f3a20'), ('turn_r', '#0f3a20'), ('high_beam', '#141b38'), ('battery', '#380f0c'), ('brake_pad', '#36260c'), ('brake', '#380f0c'),
+                                                      ('coolant', '#36260c'), ('oil', '#36260c'), ('bulb', '#380f0c'), ('washer', '#36260c'), ('abs', '#36260c'), ('srs', '#380f0c'))},
+    'reflex': ('#8a0f18', .5, .3, {}),
+    'buckle': ('#d3170f', 0, .22, dict(coat=.5)),
     'wood': ('#6e3a1a', 0, .22, dict(coat=.6)),
-    'dial': ('#e6e2d8', 0, .5, {}),
+    'headliner': ('#e6e2d8', 0, .85, {}),
+    'wheel': ('#222226', 0, .46, {}),
+    'mat': ('#1b1b1e', 0, .85, {}),
     'plate': ('#26262a', 0, .45, {}),
     'under': ('#0e0e10', 0, .9, {}),
 }
+MATS |= {k.replace('@', s): v for k, v in list(MATS.items()) if '@' in k for s in 'lr'}
+# material: relief, its strength, own colour picture
+GRAIN = {'dash': ('vinyl', 1., True), 'interior': ('vinyl', .9, True), 'leather': ('leather', .9, True), 'piping': ('leather', .8, False), 'wheel': ('wheel', 1., True), 'carpet': ('carpet', 1., True), 'mat': ('vinyl', .8, False),
+         'plastic': ('plastic', .8, False), 'switch': ('plastic', .5, False), 'key': ('plastic', .5, False), 'cluster': ('plastic', .9, False), 'dial_face': ('plastic', .5, False), 'headliner': ('fabric', .8, False)}
+PICTURES = {}                                                 # name -> file, filled by build.py
 
 
 def burr(n=640, seed=4):
@@ -95,6 +114,30 @@ def wood_texture(tree, bsdf, folder=None):
     tree.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
 
 
+def grain(tree, bsdf, name):
+    kind, k, own = GRAIN[name]
+    def image(n, data):
+        img = bpy.data.images.get(f'w124-{n}.jpg')
+        if img is None:
+            img = bpy.data.images.load(PICTURES[n]); img.pack()
+            if data: img.colorspace_settings.name = 'Non-Color'
+        t = tree.nodes.new('ShaderNodeTexImage'); t.image = img; return t.outputs['Color']
+    if own: tree.links.new(image(name + '-color', False), bsdf.inputs['Base Color'])
+    m = tree.nodes.new('ShaderNodeNormalMap'); m.inputs['Strength'].default_value = k; m.uv_map = 'UVMap'
+    tree.links.new(image(kind + '-normal', True), m.inputs['Color']); tree.links.new(m.outputs['Normal'], bsdf.inputs['Normal'])
+
+
+def rim_uv(me, turns=12):
+    """Steering wheel rim: u along the rim, v round it, 0.5 on the inner side where the seam runs."""
+    uv = me.uv_layers.new(name='UVMap'); q = np.empty(len(me.vertices) * 3, 'f'); me.vertices.foreach_get('co', q); q = q.reshape(-1, 3).astype(float)
+    c = q.mean(0); ax = np.linalg.svd(q - c, full_matrices=False)[2]; p = (q - c) @ ax.T; R = np.hypot(p[:, 0], p[:, 1]); a = np.arctan2(p[:, 1], p[:, 0]) / (2 * np.pi)
+    b = np.arctan2(p[:, 2], R - R.mean()) / (2 * np.pi)                   # 0 on the outside, +-0.5 inside
+    for f in me.polygons:
+        L = list(f.loop_indices); v = [me.loops[i].vertex_index for i in L]; u, w = a[v], b[v] % 1.
+        u = u - np.round(u - u[0]); w = w - np.round(w - w[0])
+        for i, x, y in zip(L, u, w): uv.data[i].uv = (x * turns, y)
+
+
 def wood_uv(me, k=2.6):
     """Box projection, 1 / k metres per tile."""
     uv = me.uv_layers.new(name='UVMap')
@@ -125,6 +168,7 @@ def material(name):
         b.inputs['Alpha'].default_value = ex['alpha']
         m.surface_render_method = 'BLENDED'
     if name == 'wood': wood_texture(m.node_tree, b)
+    if name in GRAIN and PICTURES: grain(m.node_tree, b, name)
     m.diffuse_color = lin(col)
     return m
 
@@ -172,6 +216,8 @@ def realize(quads=True):
             me.set_sharp_from_angle(angle=math.radians(p['smooth']))
         me.materials.append(material(p['mat']))
         if p['mat'] == 'wood': wood_uv(me)
+        elif p['mat'] == 'wheel': rim_uv(me)
+        elif p['mat'] in GRAIN and PICTURES: wood_uv(me, 1000 / textures.SIZE[GRAIN[p['mat']][0]][1])
         o = bpy.data.objects.new(p['name'], me)
         cols[g].objects.link(o); objs.append(o)
         if 'origin' in p:
@@ -195,14 +241,18 @@ def hierarchy(objs):
             bpy.data.collections[g].objects.link(e)
         o.parent = empties[g]
         if g.startswith('wheel'): o.location = (0, 0, 0)
+    from . import rig
+    rig.nodes(objs, empties['interior']); rig.spots(objs, empties['lamps'])
     bpy.context.view_layer.update()
 
 
 def export(stem):
     """GLB (+Y up, car facing +Z), FBX and OBJ. Call before studio() so that only the car is written."""
+    from . import rig
     img = bpy.data.images.get('w124-wood.jpg')
-    if img:                                              # the wood picture lies next to the files that refer to it
+    if img:                                              # the pictures lie next to the files that refer to them
         img.filepath_raw = os.path.join(os.path.dirname(stem), img.name); img.save()
+    rig.save(os.path.join(os.path.dirname(stem), 'w124-rig.json'))
     bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', export_animations=False, export_yup=True)
     bpy.ops.export_scene.fbx(filepath=stem + '.fbx', object_types={'EMPTY', 'MESH'}, mesh_smooth_type='FACE', path_mode='COPY', embed_textures=True, add_leaf_bones=False, bake_anim=False)
     bpy.ops.wm.obj_export(filepath=stem + '.obj', export_materials=True, path_mode='STRIP')

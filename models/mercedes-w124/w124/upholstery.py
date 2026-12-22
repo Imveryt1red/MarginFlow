@@ -56,7 +56,7 @@ def front_seat(nm, y, side):
     for s in (-1, 1): tube(nm + f'HeadrestPost{s}', 'chrome', [b.p(s * 62, 575, 0), b.p(s * 62, 640, 0)], 6, 10, **IN)
     q = Face((x + 430, y - side * 270, 470), (-.2, 0, 1), (0, -1, 0))          # belt buckle on the tunnel side
     q.slab(nm + 'BuckleStalk', 'plastic', 0, -45, 24, 130, 12, -12, 4, 3)
-    q.slab(nm + 'Buckle', 'plastic', 0, 45, 32, 62, 24, -18, 5, 4); q.slab(nm + 'BuckleButton', 'hazard', 0, 58, 25, 30, 5, 5, 2, 1.2)
+    q.slab(nm + 'Buckle', 'plastic', 0, 45, 32, 62, 24, -18, 5, 4); q.slab(nm + 'BuckleButton', 'buckle', 0, 58, 25, 30, 5, 5, 2, 1.2)
     q.print('BuckleText', 'PRESS', 4.6, 0, 58, n=10.4, stroke=.18)
     h = Face((x + 300, y + side * 262, 400), (0, 0, 1), (-side, 0, 0)); h.slab(nm + 'RecliningCover', 'plastic', 0, 0, 330, 66, 14, 0, 18, 5)
 
@@ -85,7 +85,7 @@ def bench():
         ellipsoid(f'BenchHeadrest{s}', 'leather', b.p(s * 370, 612, 8), (40, 130, 62), np.c_[b.en, b.ex, b.ey], 30, 18, .6)
         for k in (-1, 1): tube(f'BenchHeadrestPost{s}{k}', 'chrome', [b.p(s * 370 + k * 50, 530, 6), b.p(s * 370 + k * 50, 580, 6)], 5, 8, **IN)
         for k, d in ((0, 190), (1, 130)):
-            q = Face((3212, s * d, 560), (.3, 0, 1), (0, 1, 0)); q.slab(f'RearBuckle{s}{k}', 'plastic', 0, 0, 30, 56, 20, 0, 5, 4); q.slab(f'RearBuckleButton{s}{k}', 'hazard', 0, 12, 23, 26, 4, 19.5, 2, 1.2)
+            q = Face((3212, s * d, 560), (.3, 0, 1), (0, 1, 0)); q.slab(f'RearBuckle{s}{k}', 'plastic', 0, 0, 30, 56, 20, 0, 5, 4); q.slab(f'RearBuckleButton{s}{k}', 'buckle', 0, 12, 23, 26, 4, 19.5, 2, 1.2)
 
 
 # ------------------------------------------------------------------------------------------------------- doors
@@ -132,7 +132,7 @@ def door(side, rear):
     c = (a + b) / 2 + (0 if rear else 60); w = 400 if rear else 620
     d.solid('DoorPocket' + T, 'interior', X(dens(rounded([(c - w / 2, 330), (c + w / 2, 330), (c + w / 2, 505), (c - w / 2, 505)], [30, 30, 12, 12]), 45)), 34, 6, 11, 4, G)
     d.mark('DoorPocketGap' + T, 'black', X(dens(rounded([(c - w / 2 + 14, 508), (c + w / 2 - 14, 508), (c + w / 2 - 14, 530), (c - w / 2 + 14, 530)], 8), 45)), 9.4)
-    d.slab('DoorReflector' + T, 'optic_red', -side * (b - 60), 575, 62, 20, 3, 8, 3, 1.2)
+    d.slab('DoorReflector' + T, 'reflex', -side * (b - 60), 575, 62, 20, 3, 8, 3, 1.2)
     o = d.p(-side * (b - 40 if not rear else b - 60), 899, 12); tube('LockPin' + T, 'switch', [o, o + [0, 0, 26]], 4.5, 10, **IN)
 
 
@@ -148,7 +148,7 @@ def seat_switches(T, side):
     d.solid('SeatKeyHead' + T, 'key', F(rounded([(-46, 4), (-43, 16), (-49, 18), (-52, 6)], 1.6)), 5, 14, 1)
     for i, t in enumerate('M12'):
         u = S(-4 + 17 * i); d.slab(f'SeatMemoryKey{t}' + T, 'key', u, c + 12, 14, 13, 4, 14, 2, 1); d.print('DoorSigns', t, 6.5, u, c + 12, n=18.3, stroke=.18)
-    d.mark('DoorSigns', 'lamp_green', Polygon(circ(1.8, 10, (S(44), c + 12))), 14.8)
+    d.mark('DoorSigns', 'tint_green', Polygon(circ(1.8, 10, (S(44), c + 12))), 14.8)
 
 
 # ---------------------------------------------------------------------------------------------------- overhead
@@ -157,8 +157,8 @@ def overhead():
     def plane(x, y): return Face((x, y, zin(x, y)), (1, 0, (zin(x + 40, y) - zin(x - 40, y)) / 80))
     f = plane(2070, 0)
     f.solid('OverheadConsole', 'interior', rr(178, 128, 18), 20, -2, 7, 4)
-    for s in (-1, 1): f.at(s * 58, 14, 17).turned(f'ReadingLamp{s}', 'plastic', [(18, 0), (18, 2.5), (16.5, 3.4), (14.5, 2), (0, 2)], seg=32); f.at(s * 58, 14, 17).turned(f'ReadingLens{s}', 'optic_white', [(14.4, 1.6), (12, 3.8), (6, 5), (0, 5.4)], seg=28)
-    f.slab('DomeLamp', 'optic_white', 0, 26, 68, 34, 5, 17, 6, 2.5); f.solid('DomeLampRim', 'plastic', rr(75, 41, 8, 0, 26).difference(rr(68, 34, 6, 0, 26)), 4, 17, 1)
+    for s in (-1, 1): f.at(s * 58, 14, 17).turned(f'ReadingLamp{s}', 'plastic', [(18, 0), (18, 2.5), (16.5, 3.4), (14.5, 2), (0, 2)], seg=32); f.at(s * 58, 14, 17).turned(f'ReadingLens{s}', 'lamp_dome', [(14.4, 1.6), (12, 3.8), (6, 5), (0, 5.4)], seg=28)
+    f.slab('DomeLamp', 'lamp_dome', 0, 26, 68, 34, 5, 17, 6, 2.5); f.solid('DomeLampRim', 'plastic', rr(75, 41, 8, 0, 26).difference(rr(68, 34, 6, 0, 26)), 4, 17, 1)
     for u, nm, what in ((-26, 'Dome', 'cabin_light'), (26, 'Sunroof', 'level')):
         f.slab('SwitchWell', 'black', u, -28, 34, 26, .4, 18, 3)
         if nm == 'Dome': f.rocker('SwitchDome', u, -28, 30, 22, 4, 1.2, 'switch', what, 8.5, marks='OverheadSigns', n=18)
@@ -167,7 +167,7 @@ def overhead():
             for s in (-1, 1): f.mark('OverheadSigns', 'print', Polygon([(u + s * 13, -28), (u + s * 7.5, -24.4), (u + s * 7.5, -31.6)]), 23.8)
     for s in (-1, 1):
         g = plane(2052, s * 330).at(0, 0, 6)
-        k = rounded([(-185, -62), (185, -62), (185, 62), (-185, 62)], [22, 22, 14, 14], 6); g.solid(f'SunVisor{s}', 'dial', Polygon(dens(k, 40)), 15, 0, 6, 4)
+        k = rounded([(-185, -62), (185, -62), (185, 62), (-185, 62)], [22, 22, 14, 14], 6); g.solid(f'SunVisor{s}', 'headliner', Polygon(dens(k, 40)), 15, 0, 6, 4)
         tube(f'SunVisorRod{s}', 'plastic', [g.p(-180 * 1, -56, 7), g.p(180, -56, 7)], 5.5, 10, **IN)
         g.slab(f'SunVisorClip{s}', 'plastic', s * 196, -56, 26, 18, 14, 0, 4, 3)
     # inside mirror with the dipping lever
