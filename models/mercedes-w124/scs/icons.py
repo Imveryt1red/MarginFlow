@@ -2,7 +2,7 @@
 import os
 import numpy as np
 from . import mid
-from .defs import PAINTS
+from .defs import DIALS, PAINTS
 
 W, H = 256, 128
 
@@ -11,13 +11,13 @@ def views(root, out, only=None):
     """Render the pictures that show a part of the car."""
     from . import look
     home = '/vehicle/truck/mercedes_w124'; I = np.eye(4); jobs = {
-        'car': (lambda s: look.car(s), (-4.3, 1.25, -5.4), (-.25, .62, .05), 37), 'interior': (lambda s: look.car(s, inside=True, speed=.33, rpm=.35, coolant=.5, oil=.66, economy=.2), None, None, 74),
+        'car': (lambda s: look.car(s), (-4.3, 1.25, -5.4), (-.25, .62, .05), 37), **{d[0]: (lambda s: look.car(s, inside=True, speed=.33, rpm=.35, coolant=.5, oil=.66, economy=.2), None, None, 34) for d in DIALS},
         'lamp': (lambda s: look.car(s), (-1.5, .95, -3.6), (-.62, .60, -2.05), 26), 'tyre': (lambda s: s.put(home + '/wheel/tyre', part='left'), (-1.1, .25, -.75), (0, 0, 0), 52), 'disc': (lambda s: s.put(home + '/wheel/disc', part='left'), (-1.1, .12, -.35), (0, 0, 0), 42),
-        'wheel_st': (lambda s: s.put(home + '/steering/steering'), (-.12, .08, .85), (0, 0, 0), 54), 'mod': (lambda s: look.car(s), (-3.5, 1.15, -4.7), (0, .62, -.1), 34)}
+        'wheel_st': (lambda s: s.put(home + '/steering/steering', np.array([[1., 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]])), (-.12, .08, .85), (0, 0, 0), 54), 'mirror': (lambda s: look.car(s), (-2.05, 1.12, .10), (-.93, .93, -.55), 30), 'mod': (lambda s: look.car(s), (-3.5, 1.15, -4.7), (0, .62, -.1), 34)}
     for n in only or jobs:
-        put, e, t, fov = jobs[n]; st = look.Stage(root, lights=.4); got = put(st); size = (552, 324) if n == 'mod' else (2 * W, 2 * H)
-        if e is None: e = got[0] + [.12, .02, .12]; t = e + [.12, -.30, -1]
-        st.shoot(f'{out}/{n}.png', e, t, fov, size, 48, 3., .7, 1.2 if n == 'interior' else .35)
+        put, e, t, fov = jobs[n]; dial = next((d for d in DIALS if d[0] == n), None); st = look.Stage(root, lights=1.1, dial=dial[2]) if dial else look.Stage(root, lights=.4); got = put(st); size = (552, 324) if n == 'mod' else (2 * W, 2 * H)
+        if e is None: e = got[0] + [0, .01, .02]; t = e + [0, -.34, -1]
+        st.shoot(f'{out}/{n}.png', e, t, fov, size, 48, .4 if dial else 3., .12 if dial else .7, .9 if dial else .35)
 
 
 def drawn(out):
@@ -50,8 +50,9 @@ def finish(src, base):
 def plate(base):
     """Name plate of the brand page; the European game brings its own."""
     from PIL import Image, ImageDraw, ImageFont
-    d = base + '/material/ui/brand_logo'; os.makedirs(d, exist_ok=True); im = Image.new('RGBA', (512, 256), (0, 0, 0, 0)); ImageDraw.Draw(im).text((256, 128), 'W124', font=ImageFont.load_default(170), fill=(235, 236, 238, 255), anchor='mm')
-    im.resize((128, 64), Image.LANCZOS).save(d + '/mercedes.tga'); mid.tobj(d + '/mercedes', 'mercedes.tga', False, mips=False); open(d + '/mercedes.mat', 'w', newline='\n').write('material : "ui"\n{\n\ttexture : "mercedes.tobj"\n\ttexture_name : "texture"\n}\n')
+    im = Image.new('RGBA', (512, 256), (0, 0, 0, 0)); ImageDraw.Draw(im).text((256, 128), 'W124', font=ImageFont.load_default(170), fill=(235, 236, 238, 255), anchor='mm')
+    for k in ('brand_logo', 'car_brand_logo'):                   # lorries and cars each have their own page
+        d = f'{base}/material/ui/{k}'; os.makedirs(d, exist_ok=True); im.resize((128, 64), Image.LANCZOS).save(d + '/mercedes.tga'); mid.tobj(d + '/mercedes', 'mercedes.tga', False, mips=False); open(d + '/mercedes.mat', 'w', newline='\n').write('material : "ui"\n{\n\ttexture : "mercedes.tobj"\n\ttexture_name : "texture"\n}\n')
 
 
 if __name__ == '__main__':

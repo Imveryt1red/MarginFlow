@@ -2,21 +2,28 @@
 
 python -m scs.pack TOOLS OUT [--run WRAPPER] [--keep-pictures]
 
-TOOLS: unpacked "Conversion Tools" of SCS Software (modding.scssoft.com, not part of this project). OUT: new folder; the .scs files appear in it: one for each game, and a small addition for the Road Trip mode of the American one.
+TOOLS: unpacked "Conversion Tools" of SCS Software (modding.scssoft.com, not part of this project). OUT: new folder; the .scs files appear in it: one for each game, a small addition for the Road Trip mode of the American one,
+and for each game a tiny one that gives the engines the game's own voices instead of ours.
 --run: program that starts Windows programs (wine), not needed on Windows. --keep-pictures: do not render the workshop pictures again.
 """
 import argparse, os, re, shutil, subprocess, sys, zipfile
 
-VERSION, HOME = '1.0', 'vehicle/truck/mercedes_w124'
+VERSION, HOME = '1.1', 'vehicle/truck/mercedes_w124'
 TEXT = """Mercedes-Benz W124 (1989-1993), легковой автомобиль для игрока.
 
 Двигатели 230 E, 300 E, 320 E и 500 E, автоматы 722.3 и 722.5, 12 заводских красок и свой цвет.
 Работают: приборы, контрольные лампы, ключ, рычаг поворотников, селектор, стеклоподъёмники, дворник, свет, поворотники, стоп-сигналы и задний ход.
 
-Модель построена с нуля по чертежу. Звук двигателя пока игровой."""
+Подсветка приборов на выбор: жёлто-оранжевая, жёлтая или белая. Продаётся в мастерской как салон.
+Свой звук двигателей: запуск, холостой ход, разгон, сброс газа, остановка. Отдельные голоса у четвёрки, шестёрок и V8.
+
+Модель построена с нуля по чертежу."""
 TRIP = """Добавка к моду Mercedes-Benz W124 для режима Road Trip (нужно дополнение Road Trip: Ford).
 
 Машина появляется у автодилера и подходит для легковых заказов. Основной мод тоже должен быть включён."""
+STOCK = """Запасной звук для мода Mercedes-Benz W124: двигатели говорят голосами из самой игры.
+
+Нужен, только если со своим звуком мода двигатель молчит. Ставьте выше основного мода."""
 
 
 def stand_ins(base):
@@ -44,7 +51,7 @@ def convert(tools, work, run):
     return tool + '/rsrc/base/@cache'
 
 
-def shoot(base, shots, names=('car', 'interior', 'lamp', 'tyre', 'disc', 'wheel_st', 'mod'), many=3):
+def shoot(base, shots, names=('car', 'leather', 'leather_y', 'leather_w', 'lamp', 'tyre', 'disc', 'wheel_st', 'mirror', 'mod'), many=3):
     """Render the pictures, a few at a time, each in a program of its own (Blender changes the search path, so no worker pool)."""
     todo, busy = list(names), []
     while todo or busy:
@@ -59,19 +66,23 @@ def main():
     work = out + '/work'; base = work + '/tool/base'; shots = work + '/pictures'; os.makedirs(shots, exist_ok=True); shutil.rmtree(f'{base}/{HOME}', ignore_errors=True)
     c = car.Car(base).build(); materials.pictures(c.out + '/texture'); print('\n'.join(f'{k:20s} {v["triangles"]:7d} triangles, {v["materials"]} materials' for k, v in c.log.items()))
     if not a.keep_pictures: shoot(base, shots)
+    voice = f'{work}/sound'; from . import sound; sound.banks(voice)
     icons.drawn(shots); icons.finish(shots, base); icons.plate(base); stand_ins(base); cache = convert(tools, work, a.run)
-    for game, name, label, text in (('ets2', 'mercedes_w124_ets2', 'Mercedes-Benz W124', TEXT), ('ats', 'mercedes_w124_ats', 'Mercedes-Benz W124', TEXT), ('road_trip', 'mercedes_w124_ats_road_trip', 'Mercedes-Benz W124 - Road Trip', TRIP)):
+    for game, name, label, text in (('ets2', 'mercedes_w124_ets2', 'Mercedes-Benz W124', TEXT), ('ats', 'mercedes_w124_ats', 'Mercedes-Benz W124', TEXT), ('road_trip', 'mercedes_w124_ats_road_trip', 'Mercedes-Benz W124 - Road Trip', TRIP), ('ets2_stock', 'mercedes_w124_ets2_game_sound', 'Mercedes-Benz W124 - game sound', STOCK), ('ats_stock', 'mercedes_w124_ats_game_sound', 'Mercedes-Benz W124 - game sound', STOCK)):
         mod = f'{work}/{game}'; shutil.rmtree(mod, ignore_errors=True); os.makedirs(mod)
         for d, _, F in os.walk(cache):
-            for f in F if game != 'road_trip' else ():
+            for f in F if game in ('ets2', 'ats') else ():
                 r = os.path.relpath(os.path.join(d, f), cache).replace(os.sep, '/')
                 if r.startswith((HOME + '/', 'automat/', 'material/ui/')) and not (game == 'ets2' and 'brand_logo' in r) and 'stand_in' not in r: os.makedirs(os.path.dirname(f'{mod}/{r}'), exist_ok=True); shutil.copy(f'{cache}/{r}', f'{mod}/{r}')
-        defs.write(c, mod, game); shutil.copy(base + '/mod_icon.jpg', mod); open(mod + '/mod_description.txt', 'w', encoding='utf-8', newline='\n').write(text)
+        if game in ('ets2', 'ats'): shutil.copytree(voice, mod + '/sound/truck')
+        if 'stock' in game: defs.stock(mod, game[:4].strip('_'))
+        else: defs.write(c, mod, game)
+        shutil.copy(base + '/mod_icon.jpg', mod); open(mod + '/mod_description.txt', 'w', encoding='utf-8', newline='\n').write(text)
         open(mod + '/manifest.sii', 'w', encoding='utf-8', newline='\n').write('SiiNunit\n{\n' + str(defs.Unit('mod_package', '.w124_package', package_version=VERSION, display_name=label, author='W124', category=['truck'], icon='mod_icon.jpg', description_file='mod_description.txt', compatible_versions=['1.62.*'])) + '}\n')
         name = f'{out}/{name}.scs'
         with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
             for d, _, F in sorted(os.walk(mod)):
-                for f in sorted(F): q = os.path.join(d, f); z.write(q, os.path.relpath(q, mod).replace(os.sep, '/'))
+                for f in sorted(F): q = os.path.join(d, f); z.write(q, os.path.relpath(q, mod).replace(os.sep, '/'), zipfile.ZIP_STORED if '/sound/' in q.replace(os.sep, '/') else None)          # the game reads sounds straight from the file
         print(name, os.path.getsize(name) >> 10, 'KB')
 
 

@@ -7,7 +7,7 @@ from .mid import Mesh
 from .soup import unit
 
 EYE = np.array([-.37, 1.165, .185])                              # the driver's eye: origin of the interior
-STATIC_WIPER = ()                                                # everything called Wiper* moves
+MIRROR = ('MirrorShell', 'MirrorGlass', 'MirrorFoot')            # the outer mirrors are a part of their own: they must not see themselves
 WHEEL_R, WHEEL_W = .312, .195
 HIDE = .030                                                      # a dark warning lamp waits this far behind the panel
 I4 = np.eye(4)
@@ -40,7 +40,7 @@ def dress(p, table, default, bone=None, part='default', shade=True, M=None, mat=
     if M is not None: P, N = P @ M[:3, :3].T + M[:3, 3], unit(N @ np.linalg.inv(M[:3, :3]))
     if flip: N, T = -N, T[:, ::-1]
     if g.startswith('mirror_'):                                    # the picture is that of a mirror 0.2 x 0.4 m; slot 15 = always white
-        o = (P.min(0) + P.max(0)) / 2; k = unit(N.mean(0)); r = unit(np.cross([0, 1., 0], k)); uv = np.c_[(P - o) @ r / .2, (P - o) @ np.cross(k, r) / .4] + [2.5, -2.5]
+        o = (P.min(0) + P.max(0)) / 2; k = unit(N.mean(0)); r = unit(np.cross([0, 1., 0], k)); uv = np.c_[(P - o) @ r / .2, (P - o) @ np.cross(r, k) / .4] + [2.5, -2.5]
     elif g in PICTURED or g == 'wood':
         uv = p['UV'] if m != 'mat' and m != 'piping' or p['uv'] else box_uv(P, N, 8.)
     elif g == 'paint': uv = np.full((n, 2), .5)
@@ -86,10 +86,15 @@ class Car:
 
     # -------------------------------------------------------------------------------------------- outside
     def cabin(s):
-        L = [dress(p, OUT, 'matt') for p in s.pick('body', 'door', 'hood', 'boot', 'lamps', 'glass', no=('Wiper', 'GlassFront')) + s.pick('under', only=('Liner',)) + [s.rim(n, out=True) for n in ('Windscreen', 'RearWindow')]]
-        s.write('cabin', L, s.lamps() + [('interior', None, EYE, (1, 0, 0, 0)), ('ext_interior', None, (0, 0, 0), (1, 0, 0, 0)), ('hood', None, (0, 0, 0), (1, 0, 0, 0)), ('steering_w', None, s.wheel_pose()[:3, 3], quat(s.wheel_pose())), ('cam_cabin2', None, (0, 1.25, .35), (1, 0, 0, 0))])
+        L = [dress(p, OUT, 'matt') for p in s.pick('body', 'door', 'hood', 'boot', 'lamps', 'glass', no=('Wiper', 'GlassFront') + MIRROR) + s.pick('under', only=('Liner',)) + [s.rim(n, out=True) for n in ('Windscreen', 'RearWindow')]]
+        s.write('cabin', L, s.lamps() + [('interior', None, EYE, (1, 0, 0, 0)), ('ext_interior', None, (0, 0, 0), (1, 0, 0, 0)), ('hood', None, (0, 0, 0), (1, 0, 0, 0)), ('mirror', None, (0, 0, 0), (1, 0, 0, 0)), ('steering_w', None, s.wheel_pose()[:3, 3], quat(s.wheel_pose())), ('cam_cabin2', None, (0, 1.25, .35), (1, 0, 0, 0))])
+        s.write('mirror/outside', [dress(p, OUT, 'matt') for p in s.pick('door', only=MIRROR)], [(n, None, *s.mirror_camera(sd)) for n, sd in (('cam_d', 'L'), ('cam_p', 'R'))])
         sq = lambda x0, x1, z0, z1, y: [(x, y, z) for x in (x0, x1) for z in (z0, z1)]
         P = np.array(sq(-.74, .74, -.92, 1.98, .80) + sq(-.60, .60, -.20, 1.20, 1.40), float); s.hull('cabin', P)
+
+    def mirror_camera(s, side):
+        """Middle of a mirror glass and the way its picture is taken, along -z: back, a little outwards and down, so that the flank of the car takes the inner edge."""
+        P = s.by['MirrorGlass_' + side]['P']; z = -unit(np.array([.15 * (-1 if side == 'L' else 1), -.035, 1.])); x = unit(np.cross((0, 1, 0), z)); return (P.min(0) + P.max(0)) / 2, quat(pose((0, 0, 0), x, np.cross(z, x), z))
 
     def hull(s, name, P, boxes=()):
         from scipy.spatial import ConvexHull
@@ -130,8 +135,8 @@ class Car:
         s.write('steering/outside', [dress(p, T, 'matt', mat='matt', M=np.linalg.inv(W)) for p in s.far if p['node'] == 'SteeringWheel'])
 
     def wheel_pose(s):
-        """Steering wheel: x to the driver's right, y up the rim, z along the column towards the driver."""
-        M = s.frames['SteeringWheel']; z = -M[:3, 0]; y = M[:3, 1]; return pose(M[:3, 3], np.cross(y, z), y, z)
+        """Steering wheel the way the games want it, lying flat: x to the driver's right, y along the column towards the driver (the game turns it about this one), z to the foot of the rim."""
+        M = s.frames['SteeringWheel']; y = -M[:3, 0]; z = -M[:3, 1]; return pose(M[:3, 3], np.cross(y, z), y, z)
 
     def windows(s):
         """Front side windows on the outside; the panes run down on the circle of their own curvature."""
@@ -189,7 +194,8 @@ class Car:
         for i, H in s.backs.items():                               # the hit triangles and two rings around them, turned to the inside
             p = L[i]; on = np.zeros(len(p['P']), bool); hit = np.zeros(len(p['T']), bool); hit[list(H)] = True; same = soup.weld((p['P'], 5))[1]; node = np.zeros(same.max() + 1, bool)
             for _ in range(2): node[same[p['T'][hit]].ravel()] = True; hit |= node[same[p['T']]].any(1)
-            out.append({**p, 'T': p['T'][hit], 'mat': 'plastic', 'uv': False})
+            if 'Seal' in p['name']: hit[:] = True                  # a thin strip: patches of it would show
+            out.append({**p, 'T': p['T'][hit], 'mat': p['mat'] if 'Seal' in p['name'] else 'plastic', 'uv': False})
         s.backing = out
         return got
 
@@ -199,10 +205,10 @@ class Car:
         still = [p for p in s.pick('interior') if not moving(p)]
         L = [dress(p, IN, 'cab_matt', M=E) for p in still] + [dress(p, {**OUT, 'glass': 'cab_glass'}, 'matt', M=E) for p in show if p['mat'] != 'paint' and not p['name'].startswith('MirrorGlass')]
         L += [dress(p, IN, 'cab_matt', M=E, flip=p['mat'] == 'glass') for p in s.pick('glass', no=('GlassFront',))]
-        L += [dress(p, {}, 'cab_matt', M=E, flip=True) for p in s.backing] + [dress(s.rim(n), {}, 'cab_matt', M=E) for n in ('Windscreen', 'RearWindow')]; s.panes = s.glass_panes(); at = lambda v: np.asarray(v) - EYE
+        L += [dress(p, {}, 'cab_matt', M=E, flip=True) for p in s.backing] + [dress(s.rim(n), {}, 'cab_matt', M=E) for n in ('Windscreen', 'RearWindow')]; s.panes = s.glass_panes(); s.pane_masks(); at = lambda v: np.asarray(v) - EYE
         glass = [(s.by['MirrorGlass_' + sd], n) for sd, n in (('L', 'close'), ('R', 'far'))]; parts = ['default', 'a_mirrors', 'p_mirrors']      # live picture, and a plain shiny one for when mirrors are switched off
         for p, n in glass: L += [dress(p, {}, 'matt', M=E, mat='mirror_' + n, part='a_mirrors'), dress(p, IN, 'matt', M=E, part='p_mirrors')]
-        s.write('interior/interior', L, [(f'{n}_mirror', None, at((p['P'].min(0) + p['P'].max(0)) / 2), (1, 0, 0, 0), 'a_mirrors') for p, n in glass] + [('hood', None, at((0, 0, 0)), (1, 0, 0, 0))] + [(n, None, at(M[:3, 3]), quat(M)) for n, (M, *_) in s.panes.items()], parts=parts, variants={'default': parts, 'live': parts[:2]})
+        s.write('interior/interior', L, [(f'{n}_mirror', None, at((p['P'].min(0) + p['P'].max(0)) / 2), (1, 0, 0, 0), 'a_mirrors') for p, n in glass] + [('hood', None, at((0, 0, 0)), (1, 0, 0, 0)), ('steering_w', None, at(W[:3, 3]), quat(W))] + [(n, None, at(M[:3, 3]), quat(M)) for n, (M, *_) in s.panes.items()], parts=parts, variants={'default': parts, 'live': parts[:2]})
         mid.collision(f'{s.out}/interior/interior', [(at((0, .93, -.68)), (1.45, .16, .38))], parts=parts)
         s.write('front', [dress(p, OUT, 'matt') for p in show if p['mat'] == 'paint']); s.skeleton(E, W)
         s.write('steering/steering', [dress(p, IN, 'cab_matt', M=np.linalg.inv(W)) for p in s.pick('interior') if p['node'] == 'SteeringWheel'])
@@ -232,6 +238,15 @@ class Car:
             p = s.by[name]; q = p['P']; m = p['N'][p['N'] @ unit(p['N'].mean(0)) > .6].mean(0); c = q.mean(0); m = unit(np.linalg.svd(q - c, full_matrices=False)[2][2]); m = m * np.sign(m @ (c - [0, 1., .4])); up = unit(np.array([0, 1., 0]) - m * m[1]); x = np.cross(m, -up); L = (q - c) @ np.c_[x, m, -up]
             lo, hi = L.min(0), L.max(0); o = c + np.c_[x, m, -up] @ np.array([(lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2]); out[n] = (pose(o, x, m, -up), float(hi[0] - lo[0]), float(hi[2] - lo[2]), name, float(np.ptp(L[:, 1])))
         return out
+
+    def pane_masks(s):
+        """Outline of the windows that open, for the raindrops: white glass on black, the picture as wide and as high as the pane."""
+        from PIL import Image, ImageDraw
+        os.makedirs(s.out + '/texture', exist_ok=True)
+        for n in ('close_glass', 'far_glass'):
+            M, w, h, name, _ = s.panes[n]; g = s.by[name]; q = ((g['P'] - M[:3, 3]) @ M[:3, :3])[:, [0, 2]] / (w, h) + .5; im = Image.new('L', (512, 512)); d = ImageDraw.Draw(im)
+            for t in g['T']: d.polygon([tuple(v) for v in (q[t] * 512).tolist()], fill=255)
+            Image.merge('RGBA', [im.resize((128, 128), Image.BOX)] * 3 + [Image.new('L', (128, 128), 255)]).save(f'{s.out}/texture/{n}_mask.tga'); mid.tobj(f'{s.out}/texture/{n}_mask', n + '_mask.tga', False, mips=False)
 
     def skeleton(s, E, W):
         """Animated half of the cabin: needles, key, knobs, levers, warning lamps, front windows, wiper."""
@@ -275,7 +290,7 @@ class Car:
             L.append(dress(front, IN, 'tell', mat='tell', bone=list(B).index(b), M=E, shade=False)); anim(b, {b: [shift(o - out * HIDE), shift(o + out * .00012)]})
         H, A = s.wipe; C = shift(s.hub); mark = shift(s.hub); bone('wiper_hub', C); bone('wiper_arm', C); L += [dress(p, OUT, 'matt', bone=list(B).index('wiper_hub' if p['name'].startswith(('WiperCover', 'WiperHub')) else 'wiper_arm'), M=E) for p in s.pick('body', only=('Wiper',))]
         r = s.by['WiperRubber']['P']; m = r.mean(0); bone('wiper_blade', shift(m), 'wiper_arm'); s.blade = float(np.ptp(r[:, 0])); anim('wiper', {'wiper_hub': [h @ C for h in H], 'wiper_arm': [a @ C for a in A]}, 2.)
-        rest = np.linalg.inv(W); up, back = W[:3, 0], W[:3, 2]; anim('wheel_tilt', {'steering_w': [turn(up, a, W[:3, 3] - back * .35) @ W for a in (2.5, 0, -2.5)]}); anim('wheel_reach', {'steering_w': [shift(back * d) @ W for d in (-.02, .01, .04)]})
+        side, back = W[:3, 0], W[:3, 1]; anim('wheel_tilt', {'steering_w': [turn(side, a, W[:3, 3] - back * .35) @ W for a in (2.5, 0, -2.5)]}); anim('wheel_reach', {'steering_w': [shift(back * d) @ W for d in (-.02, .01, .04)]})
         s.bones, s.keys = B, K; mid.skeleton(f'{s.out}/interior/anim', B); s.write('interior/anim', L, bones=list(B), variants={'default': ['default'], 'live': ['default']})
 
     # -------------------------------------------------------------------------------------------- the rest

@@ -57,9 +57,9 @@ def posed(stem, play):
 
 
 class Stage:
-    def __init__(s, root, lights=0., electrics=1., paint=None, lamps=()):
+    def __init__(s, root, lights=0., electrics=1., paint=None, lamps=(), dial=(1., 1., 1.)):
         import bpy
-        s.root, s.mats, s.lights, s.electrics, s.paint, s.lamps = root, {}, lights, electrics, paint, lamps; bpy.ops.wm.read_factory_settings(use_empty=True)
+        s.root, s.mats, s.lights, s.electrics, s.paint, s.lamps, s.dial = root, {}, lights, electrics, paint, lamps, dial; bpy.ops.wm.read_factory_settings(use_empty=True)
 
     def material(s, name, d):
         import bpy
@@ -77,7 +77,8 @@ class Stage:
         if 'texture_nmap' in d['tex']:
             q = new('ShaderNodeTexImage'); q.image = bpy.data.images.load(s.root + d['tex']['texture_nmap'] + '.tga', check_existing=True); q.image.colorspace_settings.name = 'Non-Color'; nm = new('ShaderNodeNormalMap'); nm.uv_map = '_UV0'; l.new(uv.outputs[0], q.inputs[0]); l.new(q.outputs[0], nm.inputs['Color']); l.new(nm.outputs[0], b.inputs['Normal'])
         if '.lum' in e:                                          # colour slot by the tile of the picture
-            sep = new('ShaderNodeSeparateXYZ'); l.new(uv.outputs[0], sep.inputs[0]); c = new('ShaderNodeMath'); c.operation = 'GREATER_THAN'; c.inputs[1].default_value = 2.; l.new(sep.outputs[0], c.inputs[0]); r = new('ShaderNodeMapRange'); r.inputs[3].default_value = s.lights; r.inputs[4].default_value = s.electrics * 2.5; l.new(c.outputs[0], r.inputs[0]); l.new(r.outputs[0], b.inputs['Emission Strength']); l.new(im.outputs[0], b.inputs['Emission Color'])
+            sep = new('ShaderNodeSeparateXYZ'); l.new(uv.outputs[0], sep.inputs[0]); c = new('ShaderNodeMath'); c.operation = 'GREATER_THAN'; c.inputs[1].default_value = 2.; l.new(sep.outputs[0], c.inputs[0]); r = new('ShaderNodeMapRange'); r.inputs[3].default_value = s.lights; r.inputs[4].default_value = s.electrics * 2.5; l.new(c.outputs[0], r.inputs[0]); l.new(r.outputs[0], b.inputs['Emission Strength'])
+            q = new('ShaderNodeMix'); q.data_type = 'RGBA'; q.blend_type = 'MULTIPLY'; q.inputs[7].default_value = (*s.dial, 1); off = new('ShaderNodeMath'); off.operation = 'SUBTRACT'; off.inputs[0].default_value = 1.; l.new(c.outputs[0], off.inputs[1]); l.new(off.outputs[0], q.inputs[0]); l.new(im.outputs[0], q.inputs[6]); l.new(q.outputs[2], b.inputs['Emission Color'])
         if 'lamp' in e and s.lamps:
             q = new('ShaderNodeTexImage'); q.image = bpy.data.images.load(s.root + d['tex']['texture_mask'] + '.tga', check_existing=True); q.image.alpha_mode = 'CHANNEL_PACKED'; q.image.colorspace_settings.name = 'Non-Color'; u = new('ShaderNodeUVMap'); u.uv_map = '_UV1'; l.new(u.outputs[0], q.inputs[0]); sp = new('ShaderNodeSeparateColor'); l.new(q.outputs[0], sp.inputs[0]); x = new('ShaderNodeSeparateXYZ'); l.new(u.outputs[0], x.inputs[0]); tot = None
             for ch, tile, power in s.lamps:
@@ -118,22 +119,22 @@ def car(st, home='/vehicle/truck/mercedes_w124', inside=False, wheel=0., **val):
     C = st.put(home + '/chassis') if not inside else pim(st.root + home + '/chassis.pim')[1]
     K = pim(st.root + home + '/cabin.pim')[1]; eye = K['interior'].copy()
     if not inside:
-        K = st.put(home + '/cabin', C['cabin'])
+        K = st.put(home + '/cabin', C['cabin']); st.put(home + '/mirror/outside', K['mirror'])
         for n, L in C.items():
             if n.startswith('wheel_'):
                 for m in ('tyre', 'disc', 'none'): st.put(f'{home}/wheel/{m}', L, part='left' if n[8] in '02' else 'right')
         st.put(home + '/windows', play=[(f'{st.root}{home}/{n}_window.pia', val.get(n + '_window', 0)) for n in ('left', 'right')]); st.put(home + '/wiper', play=[(f'{st.root}{home}/wiper.pia', val.get('wiper', 0))])
-        J = st.put(home + '/interior/outside', K['ext_interior']); st.put(home + '/steering/outside', K['ext_interior'] @ J['steering_w'] @ turn_z(wheel))
+        J = st.put(home + '/interior/outside', K['ext_interior']); st.put(home + '/steering/outside', K['ext_interior'] @ J['steering_w'] @ turn_y(wheel))
     else:
         J = st.put(home + '/interior/interior', eye, part=('default', 'p_mirrors')); play = {'speed': 0, 'rpm': 0, 'fuel': .7, 'coolant': 0, 'oil': 0, 'economy': 1, 'hour': .42, 'minute': .15, 'lever_turn': .5, 'selector': .5, 'switch_l': .5, 'switch_r': .5, 'wheel_tilt': .5, 'wheel_reach': .33}
         for f in sorted(os.listdir(f'{st.root}{home}/interior')):
             if f.endswith('.pia'): play.setdefault(f[:-4], 0)
         play.update({k: v for k, v in val.items() if k in play}); files = [(f'{st.root}{home}/interior/{k}.pia', v) for k, v in play.items()]; st.put(home + '/interior/anim', eye, play=files); st.put(home + '/front', eye @ J['hood'])
-        S = pis(f'{st.root}{home}/interior/anim.pis'); st.put(home + '/steering/steering', eye @ posed(f'{st.root}{home}/interior/anim', files)['steering_w'] @ S['steering_w'][1] @ turn_z(wheel))
+        st.put(home + '/steering/steering', eye @ J['steering_w'] @ turn_y(wheel))
     return eye[:3, 3], C, K
 
 
-def turn_z(a): c, s = np.cos(np.radians(a)), np.sin(np.radians(a)); return np.array([[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1.]])
+def turn_y(a): c, s = np.cos(np.radians(a)), np.sin(np.radians(a)); return np.array([[c, 0, s, 0], [0, 1, 0, 0], [-s, 0, c, 0], [0, 0, 0, 1.]])       # how the game turns the steering wheel
 
 
 VIEWS = {'outside': ((-3.4, 1.5, -4.6), (0, .62, -.15), 42), 'rear': ((3.3, 1.7, 5.0), (0, .62, .2), 42), 'side': ((-7.5, 1.1, 0), (0, .68, .1), 40), 'driver': (None, (.05, -.17, -1), 82), 'left': (None, (-1, -.18, -.55), 80), 'right': (None, (1, -.12, -.45), 85), 'back': (None, (.5, -.12, 1), 90), 'dash': ((0, -.02, -.16), (0, -.2, -.55), 60),
@@ -141,9 +142,10 @@ VIEWS = {'outside': ((-3.4, 1.5, -4.6), (0, .62, -.15), 42), 'rear': ((3.3, 1.7,
 
 
 def main(argv):
+    from .defs import DIALS
     root, out, view = argv[:3]; val = {k: float(v) for k, v in (a.split('=') for a in argv[3:] if '=' in a)}; e, t, fov = VIEWS[view]; inside = view in ('driver', 'left', 'right', 'back', 'dash', 'pillar', 'sill', 'corner'); night = val.pop('night', 0)
     lamps = [(ch, tile, val.get(k, 0) * 6) for k, ch, tiles in (('low', 'b', (0, 1)), ('high', 'g', (0, 1)), ('side', 'a', (0, 1, 2, 3)), ('brake', 'g', (2, 3)), ('reverse', 'b', (2, 3)), ('left', 'r', (0, 2)), ('right', 'r', (1, 3))) for tile in tiles]
-    st = Stage(root, lights=val.pop('lights', 0), electrics=val.pop('electrics', 1), lamps=lamps); eye, *_ = car(st, inside=inside, **val); W = int(val.get('width', 1280))
+    st = Stage(root, lights=val.pop('lights', 0), electrics=val.pop('electrics', 1), lamps=lamps, dial=DIALS[int(val.pop('dial', 0))][2]); eye, *_ = car(st, inside=inside, **val); W = int(val.get('width', 1280))
     if inside: e = eye + (e or (0, 0, 0)); t = e + np.array(t)
     st.shoot(out, e, t, fov, (W, W * 9 // 16), 24, 0 if night else 3., .02 if night else .7, 1.2 if inside and not night else 0)
 
