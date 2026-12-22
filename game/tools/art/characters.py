@@ -13,47 +13,48 @@ S = 32
 GROUND = 30  # нижняя строка ступней, строка 31 остаётся под контур
 
 SKIN = ramp("E", 2, 15, 4)
+# Глаз нет: на их месте кожа на тон темнее.
+EYE = "E17"
 WOOD = ramp("E", 12, 25, 3)
 STEEL = ramp("M", 5, 20, 3)
 GUN = ramp("M", 13, 26, 3)
 
-# Глаз ни у кого нет: лица и маски гладкие.
 SPEC = {
-    # Герой: песочная куртка с капюшоном, гладкая маска с фильтром, рыжий шарф.
+    # Герой: песочная куртка с капюшоном, респиратор, янтарные стёкла, рыжий шарф.
     "hero": dict(
         torso=["..ssssss..", ".cssssssc.", "cccwccwccc", "cccwccwccc", "cccwccwccc", "cccwccwcc.",
                ".bbbbybbb.", ".ccccccc..", ".ccccccc.."],
-        head=["...hhhh...", ".hhhhhhhh.", "hhhhhhhhhh", "hhhhkkkkkk", "hhhkmmmmmm", "hhhkmmmmmm",
-              "hhhkmmmmmm", "hhhkkmmmmm", ".hhhkkmFFm", "..hhhkkFF."],
+        head=["...hhhh...", ".hhhhhhhh.", "hhhhhhhhhh", "hhhhkkkkkk", "hhhkmmmmmm", "hhhkmLLmLL",
+              "hhhkmLlmLl", "hhhkkmmmmm", ".hhhkkmFFm", "..hhhkkFF."],
         coat=ramp("I", 4, 21, 5), hood=ramp("I", 3, 19, 5), pants=ramp("M", 17, 28, 4),
         boots=ramp("E", 18, 29, 3), glove=ramp("E", 14, 26, 3),
         back="pack", weapon="rifle",
         key={"s": (ramp("K", 5, 14, 4),), "w": (ramp("E", 16, 26, 3),), "b": (ramp("E", 20, 29, 3),),
-             "y": "X12", "k": "U30", "m": (ramp("M", 12, 24, 3),),
+             "y": "X12", "k": "U30", "m": (ramp("M", 12, 24, 3),), "L": "L6", "l": "L14",
              "F": (ramp("M", 15, 27, 3),)},
     ),
     # Мародёр: рваная бурая накидка, красная повязка на лице, лом.
     "marauder": dict(
         torso=["..cccccc..", ".tccccccc.", "cttccccccc", "ccttcccccc", "cccttccccc", "ccccttcccc",
                ".bbbbbbbb.", ".cccckccc.", "..cc.ccc.."],
-        head=["...qqqq...", ".qqqqqqqq.", "qqqqqqqqqq", "qqqffffffq", ".ffffffff.", ".fffffff..",
+        head=["...qqqq...", ".qqqqqqqq.", "qqqqqqqqqq", "qqqffffffq", ".ffeffeff.", ".fffffff..",
               ".rrrrrrrr.", ".rrrrrrr..", "..rrrrr...", "...rrr...."],
         coat=ramp("B", 17, 38, 5), hood=ramp("B", 24, 40, 4), pants=ramp("E", 20, 30, 4),
         boots=ramp("U", 21, 30, 3), glove=SKIN,
         back="cape", weapon="crowbar",
-        key={"q": (ramp("M", 14, 28, 4),), "f": (SKIN,), "r": (ramp("K", 9, 18, 4),),
+        key={"q": (ramp("M", 14, 28, 4),), "f": (SKIN,), "e": EYE, "r": (ramp("K", 9, 18, 4),),
              "b": (ramp("E", 22, 30, 3),), "k": "B44", "t": (ramp("E", 9, 18, 3),)},
     ),
-    # Дезертир: каска, маска до носа, зелёная броня, автоматическая винтовка.
+    # Дезертир: каска, тёмные очки, зелёная броня, автоматическая винтовка.
     "deserter": dict(
         torso=["..cccccc..", ".vvvvvvvv.", "cvvvvvvvvc", "cvpvpvpvvc", "cvpvpvpvvc", "cvvvvvvvvc",
                ".bbbbybbb.", ".cccccccc.", ".cccccccc."],
-        head=["..gggggg..", ".gggggggg.", "gggggggggg", "gggggggggg", "Ggggggggggg", ".ffffffff.",
-              ".ffffffff.", ".nnnnnnnn.", ".nnnnnnn..", "..nnnnn..."],
+        head=["..gggggg..", ".gggggggg.", "gggggggggg", "gggggggggg", "Ggggggggggg", ".ffkkkkkk.",
+              ".ffkOokOo.", ".nnnnnnnn.", ".nnnnnnn..", "..nnnnn..."],
         coat=ramp("I", 13, 27, 5), hood=ramp("I", 12, 26, 4), pants=ramp("I", 19, 38, 4),
         boots=ramp("U", 22, 30, 3), glove=ramp("U", 20, 28, 3),
         back="radio", weapon="carbine",
-        key={"g": (ramp("N", 25, 41, 5),), "G": "N42", "f": (SKIN,),
+        key={"g": (ramp("N", 25, 41, 5),), "G": "N42", "f": (SKIN,), "k": "U30", "O": "K6", "o": "K12",
              "n": (ramp("U", 17, 27, 3),), "v": (ramp("M", 14, 27, 4),), "p": (ramp("N", 28, 38, 3),),
              "b": (ramp("U", 22, 30, 3),), "y": "M6"},
     ),
@@ -61,12 +62,12 @@ SPEC = {
     "trader": dict(
         torso=[".wwwwwwww.", "cwwwwwwwwc", "ccaaaaaacc", "caaaaaaaac", "caaaaaaaac", "caaapppaac",
                "caaapppaac", "caaaaaaaac", ".aaaaaaaa.", ".cccccccc."],
-        head=["..qqqqqq..", ".qqqqqqqq.", "qqqqqqqqqq", "Qqqqqqqqqqq", ".hffffff..", "hffffffff.",
+        head=["..qqqqqq..", ".qqqqqqqq.", "qqqqqqqqqq", "Qqqqqqqqqqq", ".hffffff..", "hffeffeff.",
               "hfffffffff", ".rrffffrr.", ".rrrrrrrr.", "..rrrrrr.."],
         coat=ramp("E", 13, 26, 5), hood=ramp("E", 10, 24, 4), pants=ramp("B", 30, 42, 4),
         boots=ramp("E", 22, 31, 3), glove=SKIN, wide=1,
         back=None, weapon="shotgun",
-        key={"q": (ramp("A", 20, 24, 4),), "Q": "A24", "f": (SKIN,),
+        key={"q": (ramp("A", 20, 24, 4),), "Q": "A24", "f": (SKIN,), "e": EYE,
              "r": (ramp("L", 14, 19, 3),), "h": "L19", "a": (ramp("B", 3, 18, 4),),
              "p": (ramp("B", 14, 24, 3),), "w": (ramp("E", 1, 9, 3),)},
     ),
@@ -74,24 +75,24 @@ SPEC = {
     "medic": dict(
         torso=["..cccccc..", ".ccccaccc.", "cccccacccc", "cccccacccc", "cccccacccc", "cccccacccc",
                ".tttttttt.", "cccccacccc", "cccccacccc", "cccccacccc", "ccccc.cccc"],
-        head=["...hhhhh..", "..hhhhhhh.", ".hhhhhhhhh", "hhhhffffhh", "hhhffffff.", "hhhffffff.",
+        head=["...hhhhh..", "..hhhhhhh.", ".hhhhhhhhh", "hhhhffffhh", "hhhffffff.", "hhhfefffe.",
               "hhhwwwwww.", ".hhwwwwww.", "..hhwwww..", "...ff....."],
         coat=ramp("U", 1, 15, 5), hood=ramp("U", 2, 14, 4), pants=ramp("A", 21, 24, 4),
         boots=ramp("E", 20, 29, 3), glove=ramp("A", 18, 22, 3),
         back="bag", weapon="syringe",
-        key={"h": (ramp("E", 21, 31, 4),), "f": (SKIN,), "w": (ramp("A", 17, 22, 4),),
+        key={"h": (ramp("E", 21, 31, 4),), "f": (SKIN,), "e": EYE, "w": (ramp("A", 17, 22, 4),),
              "t": (ramp("E", 13, 22, 3),), "a": "U11"},
     ),
     # Проводник Осип: широкополая шляпа, долгополый плащ, посох с фонарём.
     "guide": dict(
         torso=["..cccccc..", ".cccccccc.", "cccccccccc", "ccccnccccc", "ccccnccccc", "ccccnccccc",
                ".bbbbbbbb.", "ccccnccccc", "ccccnccccc", "ccccnccccc", "cccccccccc"],
-        head=["...qqqq...", "..qqqqqq..", "..QQQQQQ..", "qqqqqqqqqqqq", ".kffffffk.", ".hffffff..",
+        head=["...qqqq...", "..qqqqqq..", "..QQQQQQ..", "qqqqqqqqqqqq", ".kffffffk.", ".hfeffef..",
               ".hffffff..", ".rrrrrrr..", "..rrrrrr..", "...rrrr..."],
         coat=ramp("I", 20, 37, 5), hood=ramp("I", 22, 38, 4), pants=ramp("I", 34, 40, 3),
         boots=ramp("E", 22, 31, 3), glove=SKIN, headx=-1,
         back=None, weapon="staff",
-        key={"q": (ramp("E", 15, 27, 4),), "Q": "K12", "f": (SKIN,), "k": "E28",
+        key={"q": (ramp("E", 15, 27, 4),), "Q": "K12", "f": (SKIN,), "e": EYE, "k": "E28",
              "r": (ramp("M", 1, 11, 3),), "h": "M9", "n": "I38", "b": (ramp("E", 18, 27, 3),)},
     ),
 }
