@@ -123,7 +123,7 @@ def wiper():
     for i, c in enumerate((150, 450)):
         q, k = bow(c, 80, 9); rod(f'WiperYoke{i}', 'plastic', q, 16 + 3.6 * k, rrect(9.5, 3.6, 1, 2))
     # main bridge with its row of slots
-    plate = Polygon(rrect(316, 13, 5, 4, (300, 0)))
+    plate = Polygon(dens(rrect(316, 13, 5, 4, (300, 0)), 40 if Q.get('light') else 18))
     for c in () if Q.get('light') else np.r_[np.arange(158, 270, 20), np.arange(346, 450, 20)]:
         plate = plate.difference(Polygon(rrect(13, 6, 2, 2, (c, 0))))
     V, faces = extrude(plate, 4.5, .8, 1, 24)
