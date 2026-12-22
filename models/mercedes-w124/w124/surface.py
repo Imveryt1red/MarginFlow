@@ -118,7 +118,7 @@ def z_top(x, y):
     crown = z0 - D * (.2 * t ** 2 + .8 * t ** p)
     # raised centre section of the hood between the two character lines
     w = (1 - sstep(1230, 1420, x)) * sstep(150, 330, x)
-    crown = crown + w * 7.0 * (1 - sstep(-32, 32, y - C1_Y(x))) - w * 3.5
+    crown = crown + w * 7.0 * (1 - sstep(-32, 32, y - C1_Y(x))) - w * 3.5 * (1 - sstep(.84, 1, t))     # level with the wing at the shut line
     # hood trailing edge kicks up towards the wipers
     kick = 24 * sstep(1140, 1290, x - 1.15e-4 * y ** 2.1) * (1 - sstep(1500, 1650, x))
     crown = crown + kick * (1 - sstep(420, 700, y))
