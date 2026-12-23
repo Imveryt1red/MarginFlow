@@ -116,6 +116,16 @@ class Mesh:
         if not s.m: return None
         return dict(p=np.concatenate(s.p), n=np.concatenate(s.n), c=np.concatenate(s.c), u=np.concatenate(s.u), v=np.concatenate(s.v), k=np.concatenate(s.k), i=np.concatenate(s.i))
 
+    def quarters(s, b):
+        """the mesh in up to four parts by the quarter of the box b each triangle lies in: the engine then leaves out what the camera or a shadow does not need"""
+        A = s.arrays()
+        if A is None or not len(A['i']): return {}
+        t = A['p'][A['i']].mean(1); q = (t[:, 0] > (b[0] + b[2]) / 2) * 2 + (t[:, 1] > (b[1] + b[3]) / 2); out = {}
+        for k in np.unique(q):
+            i = A['i'][q == k]; use, j = np.unique(i, return_inverse=True); m = out[int(k)] = Mesh(); m.i, m.m = [j.reshape(i.shape)], len(use)
+            for n in 'pncuvk': setattr(m, n, [A[n][use]])
+        return out
+
 
 # ------------------------------------------------------------------ Godot Variant encoding: bytes_to_var() reads a whole pack at once
 class V3(tuple):

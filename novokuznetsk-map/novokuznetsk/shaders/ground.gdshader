@@ -44,6 +44,8 @@ void lawn(bool srgb, vec2 q, vec2 dx, vec2 dy, float w, float macro, inout vec4 
 	vec4 g = vec4(0.0), m = vec4(0.0);
 	fetch(srgb, 4.0, q * 0.25, dx * 0.25, dy * 0.25, 1.0 - k * 0.7, g, m);
 	fetch(srgb, 4.0, R * q, R * dx, R * dy, k * 0.7, g, m);
+	float high = smoothstep(0.03, 0.14, min(length(dx), length(dy)));      // с высоты повтор плитки виден сеткой, там хватает среднего цвета
+	if (high > 0.0) { g.rgb = mix(g.rgb, lin(textureLod(albedo_tex, vec3(0.5, 0.5, 4.0), 10.0).rgb, srgb), high); }
 	g.rgb = mix(vec3(dot(g.rgb, vec3(0.3, 0.6, 0.1))), g.rgb, 0.66) * mix(vec3(0.62, 0.62, 0.66), vec3(1.02, 0.88, 0.90), macro) * lin(grass_tint, srgb);
 	a += g * w;
 	n += m * w;
@@ -57,9 +59,11 @@ void fragment() {
 	float macro = texture(albedo_tex, vec3(p / 62.5, 1.0)).a * 0.6 + texture(albedo_tex, vec3(p / 25.0, 5.0)).a * 0.4;
 	float fine = textureGrad(albedo_tex, vec3(p * 0.25, 3.0), dx * 0.25, dy * 0.25).a;
 	vec4 a = vec4(0.0), n = vec4(0.0);
+	float gloss = 0.35;                                 // трава, земля и щебень против солнца не блестят
 	if (kind == 11) {
+		gloss = 0.10;
 		float bare = 0.86 * smoothstep(0.55, 1.12, COLOR.r + (fine - 0.5) * 0.7 + (macro - 0.5) * 0.45);
-		float wood = smoothstep(0.35, 0.65, COLOR.g + (macro - 0.5) * 0.35) * (1.0 - bare);
+		float wood = 0.85 * smoothstep(0.30, 1.05, COLOR.g + (macro - 0.5) * 0.9 + (fine - 0.5) * 0.4) * (1.0 - bare);
 		fetch(srgb, 6.0, p * 0.25, dx * 0.25, dy * 0.25, bare * 0.25, a, n);
 		fetch(srgb, 3.0, p * 0.25, dx * 0.25, dy * 0.25, bare * 0.75, a, n);
 		fetch(srgb, 5.0, p * 0.25, dx * 0.25, dy * 0.25, wood, a, n);
@@ -77,6 +81,7 @@ void fragment() {
 	} else {
 		float soft = (kind == 1 || kind == 2 || kind == 6 || kind == 10) ? 1.0 - smoothstep(0.02, 0.30, COLOR.r + (fine - 0.5) * 0.30) : 0.0;
 		fetch(srgb, LAYER[kind], uv, dx * t, dy * t, 1.0 - soft, a, n);
+		if (kind == 1 || kind == 2 || kind == 3 || kind == 6 || kind == 10) { gloss = 0.12; }
 		a.rgb *= 0.84 + 0.32 * macro;
 		lawn(srgb, p, dx, dy, soft, macro, a, n);
 		if (kind == 4) { a.rgb *= 0.86; }
@@ -87,7 +92,7 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn + vec3(nn.x, 0.0, -nn.y)), 0.0)).xyz);
 	ALBEDO = enc(a.rgb * mix(1.0, 0.62, wetness), srgb);
 	ROUGHNESS = mix(n.b, 0.18, wetness * up);
-	SPECULAR = 0.35;
+	SPECULAR = mix(gloss, 0.45, wetness * up);
 	AO = n.a;
 	AO_LIGHT_AFFECT = 0.4;
 }

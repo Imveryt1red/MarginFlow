@@ -21,8 +21,9 @@ python groundtint.py       # цвет земли, хвойные леса
 python terrain.py          # голая земля, уровни воды, продольные профили дорог
 python classify.py         # что за здание: вид, этажность, крыша, цвет
 python plan.py             # отводит дома с проезжей части, размечает подъезды и балконы
+python infill.py           # дома частного сектора и дачи там, где в OpenStreetMap их нет
 python lights.py           # перекрёстки со светофорами: стойки, стоп-линии, фазы
-python yards.py            # участки частного сектора, заборы, гаражи
+python yards.py            # участки частного сектора, заборы, сараи, грядки, гаражи
 python poi.py              # вывески, адреса, остановки
 
 # 2. текстуры и модели
@@ -65,6 +66,7 @@ godot --headless --path . --import
 | `geo.py`, `network.py`, `city.py` | проекция, сеть дорог, общий доступ к данным |
 | `terrain.py`, `layout.py`, `roads.py` | рельеф, раскладка покрытий, полотно, бордюры, мосты, рельсы, разметка |
 | `footprints.py`, `classify.py`, `conflicts.py`, `plan.py` | контуры, вид зданий, сдвиги и арки, план фасадов |
+| `infill.py` | недостающие частные дома и дачи: вдоль улиц, где на снимках Sentinel-2 меньше зелени |
 | `houses.py`, `landmarks.py`, `meshkit.py` | модели домов и заметных зданий |
 | `props.py`, `models.py`, `yards.py`, `lights.py` | фонари, знаки, деревья, машины, заборы, светофоры |
 | `chunk.py`, `collide.py`, `build_all.py`, `data.py`, `far.py` | сборка участков, столкновения, таблицы, дальний план |
@@ -78,5 +80,6 @@ godot --headless --path . --import
   в `data/checked.json`, свой контур в `data/traced.json`.
 - Объездной путь дороги задаётся таблицей `MOVED` в `network.py`, трубы и копёр списками `STACKS` и
   `HEADFRAME` в `landmarks.py`.
-- Затем запустите `classify.py`, `plan.py`, `yards.py`, `poi.py` и пересоберите нужные участки:
+- Чтобы убрать дома, расставленные по правилу, пропустите `infill.py`.
+- Затем запустите `classify.py`, `plan.py`, `infill.py`, `yards.py`, `poi.py` и пересоберите нужные участки:
   `python -c "from chunk import *; c = prepare(City()); write(build(c, -5, 3), '$NK_WORK/pack_all')"`.

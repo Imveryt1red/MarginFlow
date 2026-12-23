@@ -78,4 +78,5 @@ func place(t: Transform3D) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	global_transform = Transform3D(t.basis.orthonormalized(), t.origin + Vector3.UP * 0.45)
+	force_update_transform()                     # иначе перенос из обработчика клавиш затрёт ближайший шаг физики
 	reset_physics_interpolation()

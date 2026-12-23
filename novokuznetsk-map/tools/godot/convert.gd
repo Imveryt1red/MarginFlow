@@ -53,7 +53,7 @@ func chunk(p: Dictionary) -> PackedScene:
 		if g.has("pos"): mi.position = g.pos
 		if g.get("far", 0.0) > 0.0:
 			mi.visibility_range_end = g.far
-			mi.visibility_range_end_margin = g.far * 0.08
+			mi.visibility_range_end_margin = minf(g.far * 0.08, 15.0)
 		if g.get("near", 0.0) > 0.0:
 			mi.visibility_range_begin = g.near
 			mi.visibility_range_begin_margin = g.near * 0.08
@@ -74,6 +74,7 @@ func chunk(p: Dictionary) -> PackedScene:
 			mi.visibility_range_end = g.far
 		if g.get("near", 0.0) > 0.0:
 			mi.visibility_range_begin = g.near
+		if g.has("aabb"): mi.custom_aabb = AABB(Vector3(g.aabb[0], g.aabb[1], g.aabb[2]), Vector3(g.aabb[3], g.aabb[4], g.aabb[5]))
 		if not g.get("shadow", true): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add(root, mi, g.name)
 	for k in p.get("meta", {}):

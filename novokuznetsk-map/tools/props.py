@@ -6,8 +6,11 @@ from houses import SIGN, sign
 from models import SPECIES
 import houses
 
+GATE = 6                                         # kind of a yard gate among the fence panels, see yards.py
 TREE_H = dict(birch=14, poplar=18, maple=9, apple=4.6, pine=17, spruce=15, shrub=2.4); TREE_R = dict(birch=2.6, poplar=3.5, maple=3.7, apple=2.1, pine=3.3, spruce=3.1, shrub=1.5); CELLS = 4; CW = CHUNK / CELLS
-FAR = dict(lamp=420, woodpole=420, trampole=420, tower=2600, shelter_a=420, shelter_b=420, bench=110, dump=200, playground=240, greenhouse=260, barrier=300, wires=240, sign=230, car=240, fence=520)
+# how far from the player each thing is still drawn, metres; the size of its group is added in multis()
+FAR = dict(lamp=300, woodpole=300, trampole=300, shelter_a=300, shelter_b=300, bench=70, dump=130, playground=170, greenhouse=230, bed=130, barrier=220, wires=200, lines=1500, tower=1500, signs=230, sign=170, car=190, fence=330)
+CAR = [(4.25, 1.72, 1.43)] * 2 + [(4.15, 1.74, 1.52)] * 2 + [(4.45, 1.86, 1.74)] * 2 + [(5.5, 2., 2.2), (4.25, 1.72, 1.43)]      # length, width, height of car0 to car7
 
 
 class Props:
@@ -34,12 +37,18 @@ def fits(c, h, d, l=4.4, w=1.9):
 def free(p, s, bad=(ASPH, GRAVEL, DIRT, BALLAST, KERB, CONCRETE, PLAZA)): return s.label([p])[0] not in bad and not s.c.lB.near(Point(p), .8)
 
 
-def catenary(M, a, b, sag, r=.012, n=8, col=(40, 42, 44)): t = np.linspace(0, 1, n + 1)[:, None]; P = np.asarray(a) * (1 - t) + np.asarray(b) * t; P[:, 2] -= sag * 4 * (t * (1 - t))[:, 0]; M.tube(P, r, col, 3, MAT['plainpaint'])
+def catenary(M, a, b, sag, r=.012, n=8, col=(40, 42, 44)): t = np.linspace(0, 1, n + 1)[:, None]; P = np.asarray(a) * (1 - t) + np.asarray(b) * t; P[:, 2] -= sag * 4 * (t * (1 - t))[:, 0]; M.tube(P, r, (*col, r * 1000), 3)
+
+
+def gates(s, m):
+    """middles and directions of the yard gates in the chunk and m metres around it"""
+    F = s.c.yards[0]; F = F[F[:, 4] == GATE]; p = np.c_[F[:, 0] + F[:, 2], F[:, 1] + F[:, 3]] / 2; k = (p[:, 0] > s.b[0] - m) & (p[:, 0] < s.b[2] + m) & (p[:, 1] > s.b[1] - m) & (p[:, 1] < s.b[3] + m); d = F[k, 2:4] - F[k, :2]
+    return p[k].astype(float), (d / (np.hypot(*d.T)[:, None] + 1e-9)).astype(float)
 
 
 def street_poles(s):
     """lamp posts along lit streets, timber poles with wires along the private ones"""
-    c = s.c; q = box(*s.b).buffer(60)
+    c = s.c; q = box(*s.b).buffer(60); gt = gates(s, 60)[0]
     for w in c.lW.near(q):
         if w.kind != 'road' or w.bridge or w.tunnel or w.line.length < 24 or w.surface == 'dirt' and w.cls in ('track',): continue
         T = w.line.length; urb = c.urban.contains(w.line.interpolate(T / 2)); lit = w.surface == 'asphalt' and ((w.rank >= 4 and (urb or len(c.lB.near(w.line.interpolate(T / 2), 90)) > 1)) or urb and w.cls in ('residential', 'unclassified', 'service', 'living_street') and T > 40); priv = not lit and not urb and w.cls in ('residential', 'unclassified', 'living_street') and len(c.lB.near(w.line.interpolate(T / 2), 60)) > 1
@@ -48,8 +57,9 @@ def street_poles(s):
         for i in range(n):
             t = (i + .5) * T / n; p = np.array(w.line.interpolate(t).coords[0]); v = np.array(w.line.interpolate(min(t + 1, T)).coords[0]) - np.array(w.line.interpolate(max(t - 1, 0)).coords[0]); v /= np.hypot(*v) + 1e-9; nn = np.array([v[1], -v[0]]) * side; g = p + nn * off; ok = None
             if not (s.b[0] - 45 < g[0] < s.b[2] + 45 and s.b[1] - 45 < g[1] < s.b[3] + 45): prev = None; continue
-            for e in (0, .6, 1.4, 2.4):
-                h = g + nn * e
+            for a_, e in ((a_, e) for a_ in (0, 3, -3, 5.5, -5.5) for e in (0, .6, 1.4, 2.4)):                   # aside along the road if a gate is behind
+                h = g + nn * e + v * a_
+                if len(gt) and ((np.abs((gt - h) @ v) < 2.3) & (np.abs((gt - h) @ nn) < 6)).any(): continue
                 if any(o.kind in ('road', 'rail', 'tram') and not o.bridge and o.line.distance(Point(h)) < (o.width / 2 if o.kind == 'road' else 1.6) + (.35 if o.id != w.id else .2) for o in c.lW.near(Point(h), 14)) or c.lB.near(Point(h), .8) or c.parking.near(Point(h)): continue
                 ok = h; break
             if ok is None: prev = None; continue
@@ -68,7 +78,7 @@ def tram(s):
         P, z = c.prof[w.id]; ln = LineString(P); T = ln.length; d = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; H = lambda t: float(np.interp(t, d, z)) if w.bridge else float(c.z(*ln.interpolate(t).coords[0]))
         n = max(1, int(np.ceil(T / 11))); t = np.linspace(0, T, n + 1); Q = np.array([(*ln.interpolate(k).coords[0], H(k) + 5.75) for k in t]); m = (Q[:-1] + Q[1:]) / 2
         for i in range(n):
-            if s.inside(*m[i][:2]): s.wire.tube(Q[i:i + 2], .011, (52, 46, 40), 3, MAT['plainpaint'])
+            if s.inside(*m[i][:2]): s.wire.tube(Q[i:i + 2], .011, (52, 46, 40, 11), 3)
         if w.tags.get('service') == 'yard': continue
         k = max(1, int(round(T / 33)))
         for i in range(k):
@@ -81,7 +91,7 @@ def tram(s):
                 h = p + nr * sd * off
                 if not c.lB.near(Point(h), .5) and not any(o.kind in ('road', 'tram', 'rail') and o.line.distance(Point(h)) < (o.width / 2 + .3 if o.kind == 'road' else 1.85) for o in c.lW.near(Point(h), 10)): break
             else: continue
-            zh = float(c.z(*h)); dr = -nr * np.sign((h - p) @ nr); s.put('trampole', *h, d=dr, z=zh); s.posts.append((*h, zh, .13, 8.)); s.wire.tube([(*h, zh + 6.3), (*(p), H(t0) + 5.75)], .01, (52, 46, 40), 3, MAT['plainpaint'])
+            zh = float(c.z(*h)); dr = -nr * np.sign((h - p) @ nr); s.put('trampole', *h, d=dr, z=zh); s.posts.append((*h, zh, .13, 8.)); s.wire.tube([(*h, zh + 6.3), (*(p), H(t0) + 5.75)], .01, (52, 46, 40, 10), 3)
 
 
 def beside(c, p, r=2.2):
@@ -221,14 +231,14 @@ def yards(s):
             t += r.uniform(5.2, 19) * (2.2 if busy else 1)
             if t > w.line.length - 6: break
             a = np.array(w.line.interpolate(t).coords[0]); b = np.array(w.line.interpolate(t + .5).coords[0]); v = (b - a) / (np.hypot(*(b - a)) + 1e-9); n = np.array([v[1], -v[0]]) * side; h = a + n * (w.width / 2 - (.95 if w.width > 6.4 else -.55)); k = r.randrange(8)
-            if s.inside(*h) and not any(o.id != w.id and o.kind in ('road', 'foot') and o.line.distance(Point(h)) < o.width / 2 + 2.8 for o in c.lW.near(Point(h), 9)) and not c.lB.near(Point(h), 2.6) and fits(c, h, v) and all(np.hypot(h[0] - x['p'][0], h[1] - x['p'][1]) > 9 for x in s.r['L']['cross']): s.put(f'car{k}', *h, yaw=float(np.arctan2(v[1], v[0])) + (np.pi if r.random() < .5 else 0)); s.boxes.append((*h, float(c.z(*h)), float(np.arctan2(v[1], v[0])), 4.3, 1.8, 1.45))
+            if s.inside(*h) and not any(o.id != w.id and o.kind in ('road', 'foot') and o.line.distance(Point(h)) < o.width / 2 + 2.8 for o in c.lW.near(Point(h), 9)) and not c.lB.near(Point(h), 2.6) and fits(c, h, v, CAR[k][0] + .15, CAR[k][1] + .15) and all(np.hypot(h[0] - x['p'][0], h[1] - x['p'][1]) > 9 for x in s.r['L']['cross']): s.put(f'car{k}', *h, yaw=float(np.arctan2(v[1], v[0])) + (np.pi if r.random() < .5 else 0)); s.boxes.append((*h, float(c.z(*h)), float(np.arctan2(v[1], v[0])), *CAR[k]))
     for p, t, i in c.parking.near(q):
         if p.area < 120: continue
         r = random.Random(i); L_, W_, a = obb_(p); m = np.array(p.centroid.coords[0]); u = np.array([np.cos(a), np.sin(a)]); n = np.array([-u[1], u[0]]); y = -W_ / 2 + 2.9; flip = 0; g = p.buffer(-.4); shapely.prepare(g)
         while y < W_ / 2 - 2:
             for x in np.arange(-L_ / 2 + 1.8, L_ / 2 - 1.5, 2.7):
                 h = m + u * x + n * y
-                if r.random() < .42 and s.inside(*h) and g.contains(LineString([h - n * 2.3, h + n * 2.3])) and fits(c, h, n): s.put(f'car{r.randrange(8)}', *h, yaw=float(np.arctan2(n[1], n[0])) + (np.pi if r.random() < .5 else 0)); s.boxes.append((*h, float(c.z(*h)), float(np.arctan2(n[1], n[0])), 4.3, 1.8, 1.45))
+                if r.random() < .42 and s.inside(*h) and g.contains(LineString([h - n * 2.3, h + n * 2.3])) and fits(c, h, n, 5.65, 2.15): k = r.randrange(8); s.put(f'car{k}', *h, yaw=float(np.arctan2(n[1], n[0])) + (np.pi if r.random() < .5 else 0)); s.boxes.append((*h, float(c.z(*h)), float(np.arctan2(n[1], n[0])), *CAR[k]))
             y += 5.6 if flip % 2 else 11.8; flip += 1
 
 
@@ -246,6 +256,7 @@ def fences(s):
     for kind, x, y, an, sz, seed in extra:
         if not s.inside(x, y): continue
         if kind == 'green': s.put('greenhouse', x, y, yaw=an - np.pi / 2); continue
+        if kind == 'bed': s.put(f'bed{(0, 0, 1, 1, 2)[seed % 5]}', x, y, yaw=an); continue
         r = random.Random(seed); u = np.array([np.cos(an), np.sin(an)]); v = np.array([-u[1], u[0]]); q = np.array([x, y]); cor = [q + u * i * sz[0] / 2 + v * j * sz[1] / 2 for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; poly = Polygon(cor)
         o = dict(id=-1, poly=poly, tags={}, kind='shed', floors=1, area=poly.area, L=sz[0], W=sz[1], x=x, y=y, seed=seed, color=r.choice(['weathered', 'weathered', 'brown', 'green', 'rust']), roofcol=r.choice(['slate', 'slate', 'grey', 'bitumen', 'red']), roof='shed' if kind == 'privy' or r.random() < .5 else 'gable', plan=__import__('plan').edges(poly)); houses.shed(houses.Site(s.c, o, s.solid)); s.walls.append((poly, float(s.c.z(x, y)) + 2.6))
 
@@ -284,6 +295,10 @@ def trees(s):
     lab = s.label(np.c_[x, y]); ok &= ~np.isin(lab, (ASPH, GRAVEL, DIRT, BALLAST, KERB, WALK, PLAZA, CONCRETE, PITCH, PATH)) & (dr >= 2.)
     for u in ([o['poly'].buffer(1.3) for o in c.lB.near(box(*s.b))], [w.line.buffer(w.width / 2 + .9 if w.kind == 'road' else 3.) for w in W if w.line.distance(box(*s.b)) < 12]):
         if u: u = unary_union(u); shapely.prepare(u); ok &= ~shapely.contains_xy(u, x, y)
+    # not through parked cars, shelters, sheds, greenhouses and vegetable beds
+    for px, py, an, l, w in [(q[1], q[2], q[3], q[4][0], q[4][1]) for q in c.yards[1] if x0 - 6 < q[1] < x1 + 6 and y0 - 6 < q[2] < y1 + 6] + [(q[0], q[1], q[3], q[4], q[5]) for q in s.boxes]:
+        u, v = (x - px) * np.cos(an) + (y - py) * np.sin(an), (y - py) * np.cos(an) - (x - px) * np.sin(an); ok &= (np.abs(u) > l / 2 + .7) | (np.abs(v) > w / 2 + .7)
+    for p, d in zip(*gates(s, 6)): u, v = (x - p[0]) * d[0] + (y - p[1]) * d[1], (y - p[1]) * d[0] - (x - p[0]) * d[1]; ok &= (np.abs(u) > 2.) | (np.abs(v) > 5)
     x, y, h, dp, keep = x[ok], y[ok], h[ok], dp[ok], keep[ok]; P = np.c_[x, y]
     if not len(x): return
     z = s.tin.at(P, c); con = tint(c, P)['conifer']; urb = shapely.contains_xy(c.urban, x, y); wood = dp > 8; q = rs.random(len(x)); sp = np.zeros(len(x), int); idx = {k: i for i, k in enumerate(SPECIES)}
@@ -291,15 +306,19 @@ def trees(s):
     def use(mask, tab): sp[mask] = arr(tab)[pick(tab)][mask]
     use(np.ones(len(x), bool), [('birch', 5), ('poplar', 3), ('maple', 2.2)]); use(wood, [('birch', 5.5), ('poplar', 3.6), ('maple', .8), ('spruce', .6)]); use(wood & (con > .35), [('spruce', 5), ('pine', 3), ('birch', 2)]); use(wood & (con > .65), [('pine', 5), ('spruce', 4), ('birch', .6)]); use(urb, [('poplar', 4), ('birch', 2.6), ('maple', 2.4), ('spruce', .5), ('apple', .6)]); low = h < 5.2; use(low, [('maple', 3), ('apple', 4), ('birch', 1.4), ('shrub', 1.6), ('spruce', .4)]); use(h < 2.8, [('shrub', 7), ('apple', 2)])
     HM = np.array([TREE_H[k] for k in SPECIES]); RM = np.array([TREE_R[k] for k in SPECIES]); sc = np.clip(h / HM[sp], .42, 1.65); wd = sc * rs.uniform(.9, 1.22, len(sc)) * np.interp(keep, (.05, .12, .3, .6, 1.), (1.8, 1.6, 1.4, 1.2, 1.)) * np.where(wood, 1.08, 1.); yaw = rs.integers(0, 64, len(sc)) / 64 * 2 * np.pi
+    bush = np.nonzero(np.isin(sp, (idx['shrub'], idx['apple'])))[0]; near = unary_union([w.line.buffer(w.width / 2) for w in W if w.kind == 'road' and w.line.distance(box(*s.b)) < 9]) if W else Polygon()
+    if len(bush) and not near.is_empty: k = np.ones(len(x), bool); k[bush] = shapely.distance(near, shapely.points(P[bush])) > RM[sp[bush]] * wd[bush] * .8; x, y, z, h, dp, sp, sc, wd, yaw = (q[k] for q in (x, y, z, h, dp, sp, sc, wd, yaw))      # low crowns do not hang over the road
     s.T = dict(x=x, y=y, z=z - .12, sp=sp, sc=sc, wd=wd, yaw=yaw, size=np.maximum(HM, 2 * RM)[sp] * 1.06)
     for i in np.nonzero((h > 4.5) & (dp < 30))[0]: s.posts.append((x[i], y[i], z[i], .10 + .012 * h[i], 5.))
 
 
-def buffer(x, y, z, yaw, wd, sc, o, custom=None):
-    """MultiMesh buffer: rows of the basis with the origin, in Godot axes"""
+def buffer(x, y, z, yaw, wd, sc, o, custom=None, up=None):
+    """MultiMesh buffer: rows of the basis with the origin, in Godot axes; up = terrain normals to lie on a slope"""
     c, s_ = np.round(np.cos(yaw) * wd * 128) / 128, np.round(np.sin(yaw) * wd * 128) / 128; n = len(x); B = np.zeros((n, 12 if custom is None else 16), np.float32); q = lambda v, k: np.round(v * k) / k
     B[:, 0] = c; B[:, 2] = s_; B[:, 3] = q(x - o[0], 32); B[:, 5] = q(sc, 64); B[:, 7] = q(z, 32); B[:, 8] = -s_; B[:, 10] = c; B[:, 11] = q(-(y + 0) + o[1], 32)
     if custom is not None: B[:, 12] = custom
+    if up is not None:
+        N = np.c_[up[:, 0], up[:, 2], -up[:, 1]]; X = np.c_[np.cos(yaw), np.zeros(n), -np.sin(yaw)]; X -= N * (X * N).sum(1, keepdims=True); X /= np.linalg.norm(X, axis=1, keepdims=True); Y = np.cross(X, N); B[:, [0, 4, 8]], B[:, [1, 5, 9]], B[:, [2, 6, 10]] = q(X, 256), q(N, 256), q(Y, 256)
     return B.ravel()
 
 
@@ -309,14 +328,22 @@ def build(c, r, tin, solid):
 
 
 def multis(s, o):
-    """instance lists of the chunk"""
-    out = []; name = lambda n: n if not n.startswith(('sign_', 'stop_')) else 'sign'
+    """instance lists of the chunk. Godot measures the drawing distance to the middle of a whole group, so the reach of the group is added to it"""
+    out = []; name = lambda n: 'car' if n.startswith('car') else 'bed' if n.startswith('bed') else n if not n.startswith(('sign_', 'stop_')) else 'sign'
+    def group(k, a, far, near=0., model=None, shadow=True, up=None):
+        p = a[:, :3]; r = float(np.linalg.norm(p - (p.min(0) + p.max(0)) / 2, axis=1).max()); out.append(dict(name=k, model=(model or k) + '.res', count=len(a), far=far + r, shadow=shadow, **({'near': near + r} if near else {}), buffer=buffer(*a.T[:6], o, up=up)))
     for k, L in s.I.items():
-        a = np.array(L); far = FAR.get('car' if k.startswith('car') else name(k), 300); out.append(dict(name=k, model=k + '.res', count=len(a), far=float(far), shadow=k not in ('tower',), buffer=buffer(a[:, 0], a[:, 1], a[:, 2], a[:, 3], a[:, 4], a[:, 5], o)))
+        a = np.array(L)
+        if k == 'tower': group(k, a, float(FAR[k]), shadow=False)
+        elif k.startswith('bed'):                                          # four groups per chunk, they are the heaviest small things
+            g = 2.5; z = s.c.z; x, y = a[:, 0], a[:, 1]; up = np.c_[-(z(x + g, y) - z(x - g, y)) / (2 * g), -(z(x, y + g) - z(x, y - g)) / (2 * g), np.ones(len(a))]; up /= np.linalg.norm(up, axis=1, keepdims=True); q = (x > (s.b[0] + s.b[2]) / 2) * 2 + (y > (s.b[1] + s.b[3]) / 2)
+            for i in np.unique(q): group(f'{k}_{i}', a[q == i], float(FAR['bed']), model=k, shadow=False, up=up[q == i])
+        else: group(k, a, float(FAR[name(k)]))
     T = s.T
     if T is not None:
         cx, cy = ((T['x'] - s.b[0]) // CW).astype(int).clip(0, 3), ((s.b[3] - T['y']) // CW).astype(int).clip(0, 3); cell = cy * 4 + cx
         for k in np.unique(cell):
-            m = cell == k; g = lambda n, q=m: T[n][q]; out.append(dict(name=f'far{k}', model='impostor.res', count=int(m.sum()), near=175., far=900., shadow=False, custom=True, buffer=buffer(g('x'), g('y'), g('z'), g('yaw'), g('wd') * g('size'), g('sc') * g('size'), o, g('sp').astype(float))))
-            for q in np.unique(T['sp'][m]): e = m & (T['sp'] == q); out.append(dict(name=f'{SPECIES[q]}{k}', model=SPECIES[q] + '.res', count=int(e.sum()), far=175., shadow=True, buffer=buffer(*(T[n][e] for n in ('x', 'y', 'z', 'yaw', 'wd', 'sc')), o)))
+            m = cell == k; g = lambda n, q=m: T[n][q]; z0 = float(T['z'][m].min()); bb = np.array([s.b[0] + k % 4 * CW - o[0] - 8, z0 - 2, o[1] - s.b[3] + k // 4 * CW - 8, CW + 16, float(T['z'][m].max()) - z0 + 30, CW + 16], np.float32)      # one box for all trees of the cell: near and far models swap at the same moment
+            out.append(dict(name=f'far{k}', model='impostor.res', count=int(m.sum()), near=175., far=900., shadow=False, custom=True, aabb=bb, buffer=buffer(g('x'), g('y'), g('z'), g('yaw'), g('wd') * g('size'), g('sc') * g('size'), o, g('sp').astype(float))))
+            for q in np.unique(T['sp'][m]): e = m & (T['sp'] == q); out.append(dict(name=f'{SPECIES[q]}{k}', model=SPECIES[q] + '.res', count=int(e.sum()), far=175., shadow=True, aabb=bb, buffer=buffer(*(T[n][e] for n in ('x', 'y', 'z', 'yaw', 'wd', 'sc')), o)))
     return out

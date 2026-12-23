@@ -85,9 +85,9 @@ def build(c, cx, cy):
     c.last = (hit, P)                                          # for the checks
     M = []
     def put(name, far=0., shadow=True, **S):
-        q = {k: v for k, v in ((k, surf(m, o, uv=k not in ('ground', 'mark', 'water'), mat=k)) for k, m in S.items()) if v}
-        if q: M.append(dict(name=name, surfaces=q, far=far, shadow=shadow))
-    put('ground', shadow=False, ground=G, mark=markings(c, r, tin), water=water(c, r)); put('city', city=solid); for_sign = Mesh(); for_sign.join(sg); for_sign.join(P.sign); put('signs', 330., False, sign=for_sign); put('fences', 560., fence=P.fence); put('wires', 260., False, city=P.wire); put('lines', 2200., False, city=P.wire2)
+        q = {k: v for k, v in ((k, surf(m, o, uv=k not in ('ground', 'mark', 'water', 'wire'), mat=k)) for k, m in S.items()) if v}
+        if q: v = np.concatenate([np.asarray(k['v']).reshape(-1, 3) for k in q.values()]); M.append(dict(name=name, surfaces=q, far=far and far + float(np.linalg.norm(v.max(0) - v.min(0))) / 2, shadow=shadow))      # the distance is measured to the middle of the mesh
+    put('ground', shadow=False, ground=G, mark=markings(c, r, tin), water=water(c, r)); [put(f'city{k}', city=m) for k, m in solid.quarters(r['b'].bounds).items()]; for_sign = Mesh(); for_sign.join(sg); for_sign.join(P.sign); put('signs', float(props.FAR['signs']), False, sign=for_sign); [put(f'fences{k}', float(props.FAR['fence']), fence=m) for k, m in P.fence.quarters(r['b'].bounds).items()]; put('wires', float(props.FAR['wires']), False, wire=P.wire); put('lines', float(props.FAR['lines']), False, wire=P.wire2)
     meta = dict(col=collide.pack(o, G, hit), lamps=f32(godot(np.array([q[:3] for q in P.lights], float).reshape(-1, 3) - np.asarray(o)))) if True else {}
     return dict(name=f'c_{cx}_{cy}', meshes=M, multi=props.multis(P, o), meta=meta)
 

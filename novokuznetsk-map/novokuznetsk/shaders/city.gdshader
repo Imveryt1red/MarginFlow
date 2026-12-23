@@ -39,6 +39,8 @@ void fragment() {
 	int m = int(id.x), fl = int(id.w);
 	vec2 uv = UV2 / SIZE[m];
 	vec4 a = texture(mat_a, vec3(uv.x, -uv.y, id.x)), n = texture(mat_n, vec3(uv.x, -uv.y, id.x));
+	float high = smoothstep(0.03, 0.14, min(length(dFdx(UV2)), length(dFdy(UV2))));      // издалека повтор плитки виден сеткой, там хватает среднего цвета
+	if (high > 0.0) { a.rgb = mix(a.rgb, textureLod(mat_a, vec3(0.5, 0.5, id.x), 10.0).rgb, high * 0.85); }
 	a.rgb = lin(a.rgb, OUTPUT_IS_SRGB);
 	float macro = texture(mat_a, vec3(UV2 / 23.0, 2.0)).a * 0.6 + texture(mat_a, vec3(UV2 / 9.0, 1.0)).a * 0.4;
 	vec3 tint = COLOR.rgb * COLOR.rgb;

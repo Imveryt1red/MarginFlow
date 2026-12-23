@@ -57,6 +57,8 @@ func set_hour(h: float) -> void:
 	var low := smoothstep(0.42, 0.04, up)
 	sun.look_at_from_position(Vector3.ZERO, -Vector3(dir.x, maxf(up, 0.05), dir.z))
 	sun.light_energy = 1.45 * smoothstep(-0.02, 0.16, up) + 0.26 * (1.0 - day)
+	# Compatibility складывает солнце с тенями и свет неба уже в sRGB: от полной яркости светлые стены выгорают
+	if RenderingServer.get_rendering_device() == null: sun.light_energy *= 0.35
 	sun.light_color = Color(1.0, 0.95, 0.87).lerp(Color(1.0, 0.62, 0.34), low * day) if up > -0.05 else Color(0.55, 0.65, 0.95)
 	var sky: ProceduralSkyMaterial = env.sky.sky_material
 	sky.sky_top_color = Color(0.045, 0.060, 0.115).lerp(Color(0.27, 0.44, 0.72), day)

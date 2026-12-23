@@ -23,6 +23,8 @@ const FRICTION: Array[float] = [1.0, 0.72, 0.62, 0.95, 0.55, 0.8]
 ## Радиус, в котором построены столкновения, м.
 @export_range(60.0, 400.0, 5.0) var collision_radius := 170.0
 @export var collisions := true
+## Насколько далеко видны подробные деревья, столбы, заборы, знаки и машины. 1 - обычно, меньше - быстрее.
+@export_range(0.2, 2.0, 0.05) var detail := 1.0: set = set_detail
 @export_flags_3d_physics var collision_layer := 1
 @export_flags_3d_physics var collision_mask := 0
 @export_group("Погода и время")
@@ -61,7 +63,7 @@ var _many_lights := false
 
 func _ready() -> void:
 	_dir = (get_script() as Script).resource_path.get_base_dir().get_base_dir()
-	for n in ["ground", "mark", "city", "water", "leaf", "sign", "impostor", "fence", "far", "pool"]:
+	for n in ["ground", "mark", "city", "water", "leaf", "sign", "impostor", "fence", "wire", "far", "pool"]:
 		_mats[n] = load(_dir + "/materials/" + n + ".tres")
 	_data = load(_dir + "/data/map.res")
 	var c: Array = _data.get_meta("chunks")
@@ -136,7 +138,8 @@ func _update_chunks(p: Vector3) -> void:
 	want.sort_custom(func(a, b): return _rect_distance(p, a, CHUNK) + a.distance_squared_to(here) * 0.01 < _rect_distance(p, b, CHUNK) + b.distance_squared_to(here) * 0.01)
 	for c in want.slice(0, 2 - _loading.size()):
 		var path := _chunk_path(c)
-		if ResourceLoader.load_threaded_request(path) == OK: _loading[c] = path
+		if DisplayServer.get_name() == "headless": _install(c, load(path))     # сервер без экрана: там загрузка в потоках небезопасна
+		elif ResourceLoader.load_threaded_request(path) == OK: _loading[c] = path
 
 
 func _chunk_path(c: Vector2i) -> String: return "%s/chunks/c_%d_%d.scn" % [_dir, c.x, c.y]
@@ -166,8 +169,27 @@ func _install(c: Vector2i, scene: PackedScene) -> void:
 	_add_pools(n, n.get_meta("lamps", PackedVector3Array()))
 	_chunks[c] = n
 	add_child(n, false, Node.INTERNAL_MODE_BACK)
+	if detail != 1.0: _set_ranges(n)
 	if _far.has(c): _far[c].visible = false
 	chunk_ready.emit(c)
+
+
+func set_detail(v: float) -> void:
+	detail = v
+	for n: Node3D in _chunks.values(): _set_ranges(n)
+
+
+## Дальность считается до середины группы, поэтому меняется только та её часть, что больше размера самой группы.
+## У дальних силуэтов сдвигается ближняя граница: там, где кончается подробная модель.
+func _set_ranges(n: Node3D) -> void:
+	for m in n.get_children():
+		if not m is GeometryInstance3D or m.visibility_range_end <= 0.0: continue
+		var silhouette: bool = m.visibility_range_begin > 0.0
+		if not m.has_meta("range"): m.set_meta("range", m.visibility_range_begin if silhouette else m.visibility_range_end)
+		var full: float = m.get_meta("range")
+		var r := minf(m.get_aabb().size.length() / 2.0, full)
+		if silhouette: m.visibility_range_begin = r + (full - r) * detail
+		else: m.visibility_range_end = r + (full - r) * detail
 
 
 ## Пятна света на земле под фонарями: их видно издалека, когда настоящие источники ещё не включены.

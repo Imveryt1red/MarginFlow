@@ -87,14 +87,14 @@ def trampole():
 
 
 def tower():
-    """110 kV lattice tower"""
-    M = Mesh(); H, w = 27., lambda z: 2.6 * (1 - z / 27.) ** 1.15 + .42; lev = [0, 4.5, 8.5, 12, 15, 17.6, 20, 22.4, 24.8, 27]; C = lambda z, i: np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]][i % 4] + [0.]) * w(z) / 1. * .5 * 2 * [1, 1, 0] + [0, 0, z]
+    """110 kV lattice tower: concrete feet and a lattice drawn with the wire shader, colour alpha = radius in millimetres"""
+    F, M = Mesh(), Mesh(); w = lambda z: 2.6 * (1 - z / 27.) ** 1.15 + .42; lev = [0, 4.5, 8.5, 12, 15, 17.6, 20, 22.4, 24.8, 27]; C = lambda z, i: np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]][i % 4] + [0.]) * w(z) * [1, 1, 0] + [0, 0, z]; bar = lambda a, b, r, c=STEEL, n=3: M.tube([a, b], r, (*c, r * 1000), n)
     for a, b in zip(lev[:-1], lev[1:]):
-        for i in range(4): M.tube([C(a, i), C(b, i)], .07, STEEL, 3, MET); M.tube([C(a, i), C(b, i + 1)], .04, STEEL, 3, MET); M.tube([C(a, i + 1), C(b, i)], .04, STEEL, 3, MET); M.tube([C(b, i), C(b, i + 1)], .04, STEEL, 3, MET)
+        for i in range(4): bar(C(a, i), C(b, i), .07); bar(C(a, i), C(b, i + 1), .04); bar(C(a, i + 1), C(b, i), .04); bar(C(b, i), C(b, i + 1), .04)
     for z, l in ((17.6, 3.6), (20.6, 4.6), (23.8, 3.4)):
-        for s in (-1, 1): M.tube([(0, 0, z + 1.2), (s * l, 0, z)], .05, STEEL, 3, MET); M.tube([(s * .4, .4, z), (s * l, 0, z)], .05, STEEL, 3, MET); M.tube([(s * .4, -.4, z), (s * l, 0, z)], .05, STEEL, 3, MET); M.tube([(s * l, 0, z), (s * l, 0, z - 1.3)], .07, (110, 84, 66), 5, PAINT)
-    for i in range(4): p = C(0, i); M.box(p, (1, 0), .7, .7, -1.2, .35, CONC, CON)
-    return M
+        for s in (-1, 1): bar((0, 0, z + 1.2), (s * l, 0, z), .05); bar((s * .4, .4, z), (s * l, 0, z), .05); bar((s * .4, -.4, z), (s * l, 0, z), .05); bar((s * l, 0, z), (s * l, 0, z - 1.3), .07, (110, 84, 66), 5)
+    for i in range(4): p = C(0, i); F.box(p, (1, 0), .7, .7, -1.2, .35, CONC, CON)
+    return F, M
 
 
 def shelter(col):
@@ -152,6 +152,24 @@ def greenhouse():
     return M
 
 
+def bed(kind):
+    """vegetable patch 6 x 5 m, five ridges: potatoes, greens, raised beds in wooden frames; the skirt hides bumps of the lawn"""
+    M, F = Mesh(), Mesh(); r = np.random.default_rng(40 + kind); so, lo = [((104, 80, 60), (120, 97, 74)), ((92, 72, 56), (112, 92, 72)), ((78, 62, 50), (128, 112, 88))][kind]; ST = MAT['stucco']
+    M.box((0, 0), (1, 0), 6.2, 5.2, -.4, .03, lo, ST, faces='fblrt')
+    for i in range(5):
+        x = (i - 2) * 1.2
+        if kind < 2:
+            B, T = [[(x - a, -b, z), (x + a, -b, z), (x + a, b, z), (x - a, b, z)] for a, b, z in ((.48, 2.45, .02), (.28, 2.25, .17))]; M.quad(*T, so, mat=ST)
+            for k in range(4): M.quad(B[k], B[(k + 1) % 4], T[(k + 1) % 4], T[k], so, mat=ST)
+        else: M.box((x, 0), (1, 0), .95, 4.8, -.3, .25, (150, 122, 92), BOARD, faces='fblr'); M.quad((x - .47, -2.4, .21), (x + .47, -2.4, .21), (x + .47, 2.4, .21), (x - .47, 2.4, .21), so, mat=ST)
+        n, w, h, c = [(7, .44, .50, 'shrub'), (5, .50, .26, 'tuft'), (6, .40, .34, ('tuft', 'shrub', 'flower')[i % 3])][kind]
+        for y in np.linspace(-2.1, 2.1, n):
+            if r.random() < .10: continue
+            a = r.uniform(0, np.pi) if kind != 1 else np.pi / 2; k = r.uniform(.8, 1.15); q = np.array([x + r.uniform(-.06, .06), y + r.uniform(-.1, .1), .12 if kind < 2 else .19])
+            for t in (a, a + np.pi / 2): card(F, q, np.array([np.cos(t), np.sin(t), 0]) * w * k * (1 if t == a or kind != 1 else .55), np.array([0, 0, h * k]), c, np.array([0, 0, 1.]), r.uniform(.78, 1.), 40, base=True)
+    return M, F
+
+
 def sign(uv, kind, h=2.45, size=.7, second=None, square=True):
     """round pole with a plate; the plate looks along -y, towards the driver who moves along +y"""
     M, S = Mesh(), Mesh(); pole(M, h + size * (.9 if second is None else 1.9), .03, .03, GREY, MET, 5)
@@ -160,24 +178,41 @@ def sign(uv, kind, h=2.45, size=.7, second=None, square=True):
     return M, S
 
 
+# parked cars, side view (y forward, z up): outline of the body from the front bumper over the bonnet to the back, cabin (rear foot, rear top, front top, front foot),
+# belt line, roof, half widths of body, belt and roof, wheels (front, rear, radius), side windows in shares of the cabin
+CARS = dict(sedan=dict(top=[(2.06, .44), (2.10, .68), (2.00, .81), (1.00, .95), (-1.40, .98), (-2.02, .96), (-2.11, .84), (-2.10, .44)], cab=(-1.62, -1.08, .20, 1.02), belt=.965, roof=1.43, w=(.84, .775, .61), wheel=(1.28, -1.24, .30), win=((.13, .25), (.28, .54), (.57, .84))),
+            wagon=dict(top=[(2.00, .44), (2.04, .70), (1.94, .84), (.98, .97), (-1.90, 1.0), (-2.02, .98), (-2.06, .86), (-2.05, .44)], cab=(-2.00, -1.78, .26, 1.02), belt=.985, roof=1.52, w=(.85, .785, .64), wheel=(1.26, -1.26, .30), win=((.06, .30), (.33, .59), (.62, .86))),
+            suv=dict(top=[(2.12, .56), (2.17, .88), (2.07, 1.03), (1.16, 1.13), (-2.02, 1.15), (-2.16, 1.13), (-2.21, 1.00), (-2.20, .56)], cab=(-2.13, -1.96, .36, 1.12), belt=1.135, roof=1.74, w=(.91, .845, .71), wheel=(1.34, -1.32, .36), win=((.05, .29), (.32, .60), (.63, .87))),
+            van=dict(top=[(2.62, .50), (2.68, .84), (2.58, 1.02), (2.02, 1.20), (-2.60, 1.22), (-2.68, 1.18), (-2.70, 1.04), (-2.70, .50)], cab=(-2.68, -2.64, 1.42, 2.06), belt=1.205, roof=2.20, w=(.98, .955, .86), wheel=(1.62, -1.55, .34), win=((.755, .915),)))
+
+
 def car(kind, col):
-    """parked car, own simple shape: sections along the length, width by height"""
-    M = Mesh(); L, W, H = {'sedan': (4.25, 1.68, 1.42), 'wagon': (4.1, 1.70, 1.56), 'suv': (4.4, 1.82, 1.74), 'van': (5.4, 2.0, 2.2)}[kind]; h0, hb = .32, {'sedan': .82, 'wagon': .84, 'suv': 1.02, 'van': 1.12}[kind]; x0 = -L / 2
-    cab = {'sedan': (.95, 1.72, 3.05, 3.85), 'wagon': (1.0, 1.75, 3.85, 4.07), 'suv': (1.05, 1.75, 4.05, 4.35), 'van': (.55, 1.25, 5.3, 5.38)}[kind]; prof = [(0, h0, hb - .16), (.12, h0 - .06, hb - .05), (cab[0], h0 - .08, hb + .06), (cab[3], h0 - .08, hb + .08), (L - .1, h0 - .04, hb), (L, h0, hb - .12)]; w = [W * .43, W * .485, W * .5, W * .5, W * .485, W * .44]
-    for (a, l0, t0), (b, l1, t1), wa, wb in zip(prof[:-1], prof[1:], w[:-1], w[1:]):
-        for s in (-1, 1): q = [(x0 + a, s * wa, l0), (x0 + b, s * wb, l1), (x0 + b, s * wb, t1), (x0 + a, s * wa, t0)]; M.quad(*(q if s < 0 else [q[1], q[0], q[3], q[2]]), col, mat=PAINT)
-        M.quad((x0 + a, -wa, t0), (x0 + b, -wb, t1), (x0 + b, wb, t1), (x0 + a, wa, t0), col, mat=PAINT)
-    M.quad((x0, w[0], h0), (x0, -w[0], h0), (x0, -w[0], hb - .16), (x0, w[0], hb - .16), col, mat=PAINT); M.quad((x0 + L, -w[-1], h0), (x0 + L, w[-1], h0), (x0 + L, w[-1], hb - .12), (x0 + L, -w[-1], hb - .12), col, mat=PAINT)
-    a, b, c_, d = cab; wb, wt = W * .475, W * .39; zb = hb + .06; gl = (150, 160, 166)                        # cabin: glass all round, roof in body colour
-    M.quad((x0 + a, wb, zb), (x0 + a, -wb, zb), (x0 + b, -wt, H), (x0 + b, wt, H), gl, mat=GLASS); M.quad((x0 + d, -wb, zb), (x0 + d, wb, zb), (x0 + c_, wt, H), (x0 + c_, -wt, H), gl, mat=GLASS if kind != 'van' else PAINT)
+    """parked car, own simple shapes: a side with wheel arches, a skin across it, a painted cabin with the glass set into it; front along +x"""
+    import mapbox_earcut as earcut
+    k = CARS[kind]; M = Mesh(); (w, wb, wt), (f, r, R), (y0, y1, y2, y3), zb, zt = k['w'], k['wheel'], k['cab'], k['belt'], k['roof']; dark, chrome, glass = (44, 46, 48), (190, 192, 194), (120, 130, 136); low = k['top'][0][1] - .16; arc = lambda c: [(c - (R + .055) * np.cos(t), R - .02 + (R + .055) * np.sin(t)) for t in np.linspace(0, np.pi, 7)]
+    P = np.array([(k['top'][-1][0] + .08, low)] + arc(r) + arc(f) + [(k['top'][0][0] - .08, low)] + k['top']); n = len(P); T = earcut.triangulate_float64(P, np.array([n], np.uint32)).reshape(-1, 3); w_ = lambda p: w - .05 * (p[1] < low + .05) - .09 * (abs(p[0]) > abs(k['top'][0][0]) - .02)     # narrower at the bumpers and the sills
     for s in (-1, 1):
-        q = [(x0 + a, s * wb, zb), (x0 + d, s * wb, zb), (x0 + c_, s * wt, H), (x0 + b, s * wt, H)]; q = q if s < 0 else [q[1], q[0], q[3], q[2]]; M.quad(*q, gl if kind != 'van' else col, mat=GLASS if kind != 'van' else PAINT)
-        for x in ((b + c_) / 2, ): M.quad(*[(x0 + x + e, s * (wb + .006 - (wb - wt) * f), zb + (H - zb) * f) for e, f in (((-.05, 0), (.05, 0), (.05, 1), (-.05, 1)) if s < 0 else ((.05, 0), (-.05, 0), (-.05, 1), (.05, 1)))], col, mat=PAINT)
-    M.quad((x0 + b - .06, -wt - .03, H + .01), (x0 + c_ + .06, -wt - .03, H + .01), (x0 + c_ + .06, wt + .03, H + .01), (x0 + b - .06, wt + .03, H + .01), col, mat=PAINT)
-    for x in (.78, L - .82):
-        for s in (-1, 1): M.tube([(x0 + x, s * (W / 2 - .21), .31), (x0 + x, s * (W / 2 + .012), .31)], .31, (44, 44, 46), 12, PAINT, True); M.tube([(x0 + x, s * (W / 2 + .010), .31), (x0 + x, s * (W / 2 + .018), .31)], .19, (170, 172, 174), 10, MET, True)
-    for s in (-1, 1): M.box((x0 - .005, s * W * .33), (0, 1), .3, .03, hb - .30, hb - .17, (240, 240, 232), PAINT); M.box((x0 + L + .003, s * W * .36), (0, 1), .22, .03, hb - .30, hb - .14, (168, 32, 30), PAINT)
-    M.box((x0 - .01, 0), (0, 1), W * .86, .06, h0 - .04, h0 + .12, (58, 60, 62), PAINT); M.box((x0 + L + .01, 0), (0, 1), W * .86, .06, h0 - .04, h0 + .12, (58, 60, 62), PAINT); return M
+        Q = np.array([(s * w_(p), *p) for p in P]); a, b, c = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; t = T.copy(); q = np.cross(b - a, c - a)[:, 0] * s < 0; t[q] = t[q][:, ::-1]; M.add(Q, (s, 0, 0), col, None, P, (PAINT, 0, 0, 0), t)
+    for i in range(n):
+        a, b = P[i], P[(i + 1) % n]; d = b - a; nn = np.array([0, d[1], -d[0]]); nn = nn / (np.linalg.norm(nn) + 1e-9); u, v = w_(a), w_(b); M.add([(-u, *a), (u, *a), (v, *b), (-v, *b)], nn, dark if i < 16 else col, None, [(-u, 0), (u, 0), (v, 1), (-v, 1)], (PAINT, 0, 0, 0), None if np.cross([2 * w, 0, 0], [0, *d]) @ nn > 0 else [[0, 2, 1], [0, 3, 2]])
+    F, B = [(wb, y3, zb), (-wb, y3, zb), (-wt, y2, zt), (wt, y2, zt)], [(-wb, y0, zb), (wb, y0, zb), (wt, y1, zt), (-wt, y1, zt)]; M.quad(*F, col, mat=PAINT); M.quad(*B, col, mat=PAINT); M.quad((-wt, y1, zt), (wt, y1, zt), (wt, y2, zt), (-wt, y2, zt), col, mat=PAINT)
+    def pane(q, u0, u1, v0, v1, o):
+        a, b, c, d = map(np.array, q); p = lambda u, v: (a + (b - a) * u) * (1 - v) + (d + (c - d) * u) * v + o; M.quad(p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1), glass, mat=GLASS)
+    flat = lambda s, y, h, z0, z1, c, o=.006: M.quad(*[(s * (w + o), y + e * s * h / 2, z) for e, z in ((-1, z0), (1, z0), (1, z1), (-1, z1))], c, mat=PAINT)
+    pane(F, .05, .95, .08, .92, (0, .006, .006)); pane(B, .08, .92, .14 if kind != 'van' else .30, .88, (0, -.006, .006))
+    for s in (-1, 1):
+        q = [(s * wb, y0, zb), (s * wb, y3, zb), (s * wt, y2, zt), (s * wt, y1, zt)]; q = q if s > 0 else [q[1], q[0], q[3], q[2]]; M.quad(*q, col, mat=PAINT)
+        for u0, u1 in k['win']: pane(q, *((u0, u1) if s > 0 else (1 - u1, 1 - u0)), .08, .90, (s * .008, 0, 0))
+        doors = [y3 - .12, (y2 + y1) / 2 - .02, y1 + .10] if kind != 'van' else [y3 - .10, y2 - .55, -.25]                          # door gaps, handles, moulding, mirror
+        for y in doors: flat(s, y, .016, low + .10, zb - .02, dark)
+        for y in doors[1:]: flat(s, y + .17, .16, zb - .16, zb - .125, dark, .012)
+        flat(s, (f + r) / 2, f - r - 2 * R - .2, low + .22, low + .27, dark, .010); M.box((s * (w + .08), y3 - .22), (1, 0), .17, .08, zb, zb + .13, dark, PAINT, faces='fblrt')
+        e = k['top'][1][0]; z = k['top'][1][1]; g = k['top'][-2][0]; h = k['top'][-2][1]
+        M.box((s * (w - .29), e - .03), (1, 0), .30, .08, z - .13, z + .02, (250, 248, 236), PAINT, faces='fblrt', fl=0); M.box((s * (w - .115), e - .05), (1, 0), .07, .08, z - .13, z + .02, (232, 140, 40), PAINT, faces='fblrt'); M.box((s * (w - .19), g + .03), (1, 0), .22, .08, h - .24, h - .03, (184, 26, 24), PAINT, faces='fblrt')
+        for y in (f, r): M.tube([(s * (w - .20), y, R), (s * (w + .004), y, R)], R, (46, 46, 48), 12, PAINT, True); M.tube([(s * (w + .002), y, R), (s * (w + .010), y, R)], R * .62, (170, 172, 174), 10, MET, True)
+    M.box((0, e), (1, 0), 2 * w - .92, .03, z - .12, z, dark, PAINT, faces='fbt')
+    for y, s in ((k['top'][0][0] + .05, 1), (k['top'][-1][0] - .05, -1)): M.box((0, y), (1, 0), 2 * w - .10, .13, low + .06, low + .25, (78, 80, 82) if sum(col) > 420 or kind == 'van' else dark, PAINT); M.box((0, y + s * .07), (1, 0), .52, .01, low + .09, low + .20, WHITE, PAINT, faces='fb')
+    X = Mesh(); X.join(M, np.array([[0, 1., 0], [-1., 0, 0], [0, 0, 1.]])); return X
 
 
 def demo_car(col=(168, 44, 38)):
@@ -223,10 +258,11 @@ def barrier():
 def furniture(uv):
     F = {}
     def put(k, *ms): F[k] = dict(zip(('city', 'sign'), ms))
-    put('lamp', lamp()); put('woodpole', woodpole()); put('trampole', trampole()); put('tower', tower()); put('shelter_a', shelter(BLUE)); put('shelter_b', shelter(GREEN)); put('bench', bench()); put('dump', dump()); put('playground', playground()); put('greenhouse', greenhouse()); put('barrier', barrier())
+    put('lamp', lamp()); put('woodpole', woodpole()); put('trampole', trampole()); F['tower'] = dict(zip(('city', 'wire'), tower())); put('shelter_a', shelter(BLUE)); put('shelter_b', shelter(GREEN)); put('bench', bench()); put('dump', dump()); put('playground', playground()); put('greenhouse', greenhouse()); put('barrier', barrier())
     for k in ('main', 'yield', 'stop', 'cross_r', 'children', 'rail', 'lim20', 'lim40', 'lim60', 'nostop', 'noentry', 'parking', 'oneway', 'bus', 'tram', 'andreas'): put('sign_' + k, *sign(uv, k))
     put('light_pole', light_pole())
     put('stop_a', *sign(uv, 'plate_А', 2.3, .55)); put('stop_t', *sign(uv, 'plate_Т', 2.3, .55))
+    for i in range(3): F[f'bed{i}'] = dict(zip(('city', 'leaf'), bed(i)))
     for i, (k, c) in enumerate([('sedan', (206, 208, 206)), ('sedan', (58, 62, 70)), ('wagon', (150, 40, 40)), ('wagon', (120, 134, 146)), ('suv', (236, 236, 232)), ('suv', (40, 48, 60)), ('van', (232, 232, 228)), ('sedan', (84, 106, 92))]): put(f'car{i}', car(k, c))
     return F
 
@@ -261,7 +297,7 @@ if __name__ == '__main__':
     from chunk import surf
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); uv = pickle.load(open(os.environ['NK_WORK'] + '/build/signs.pkl', 'rb')); T = trees(); stat = {}
     for k, (m, h, r) in T.items(): s = surf(m, (0, 0, 0)); s['m'] = 'leaf'; open(f'{out}/{k}.pack', 'wb').write(enc(dict(name=k, surfaces=dict(leaf=s), height=float(h), radius=float(r)))); stat[k] = m.m
-    for k, d in furniture(uv).items(): open(f'{out}/{k}.pack', 'wb').write(enc(dict(name=k, surfaces={a: surf(m, (0, 0, 0)) for a, m in d.items() if m.m}))); stat[k] = sum(m.m for m in d.values())
+    for k, d in furniture(uv).items(): open(f'{out}/{k}.pack', 'wb').write(enc(dict(name=k, surfaces={a: dict(surf(m, (0, 0, 0), uv=a != 'wire'), **({'m': a} if a in ('leaf', 'wire') else {})) for a, m in d.items() if m.m}))); stat[k] = sum(m.m for m in d.values())
     if len(sys.argv) > 2:
         os.makedirs(sys.argv[2], exist_ok=True)
         for nm, m in zip(('car_body', 'car_wheel'), demo_car()): open(f'{sys.argv[2]}/{nm}.pack', 'wb').write(enc(dict(name=nm, surfaces=dict(city=surf(m, (0, 0, 0))))))

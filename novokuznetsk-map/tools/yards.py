@@ -66,12 +66,14 @@ def plots(c):
     for L in (c.parking, c.pitch, c.garages, c.cemetery, c.substation, c.plaza, c.school, c.industry): block += L.g
     block += [c.water['river'].buffer(4)] + [p.buffer(2.5) for p, z in c.water['ponds']] + [c.urban]
     roads = unary_union([b for b in block]); G = lim.difference(roads); hs = STRtree([o['poly'] for o in H]); G = [g for g in getattr(G, 'geoms', [G]) if g.area > 60 and len(hs.query(g, predicate='intersects'))]
-    street = unary_union([w.line.buffer(w.width / 2 + (4.5 if w.rank >= 4 else 2.4) + .6) for w in c.W if w.kind == 'road' and not w.bridge]); shapely.prepare(street); GT = STRtree(G); near = unary_union([o['poly'].buffer(.35, join_style='mitre') for o in H]); shapely.prepare(near); out = []
+    street = unary_union([w.line.buffer(w.width / 2 + (4.5 if w.rank >= 4 else 2.4) + .6) for w in c.W if w.kind == 'road' and not w.bridge]); shapely.prepare(street); GT = STRtree(G); near = [o['poly'].buffer(.35, join_style='mitre') for o in H]; NT = STRtree(near); polys = np.array([o['poly'] for o in H], object); out = []
     def typ(k, st): r = random.Random(H[k]['seed'] ^ (3 if st else 5)); x = r.random(); t = (SHEET if x < .34 else BOARDS if x < .60 else PLANKS if x < .72 else PICKET if x < .92 else MESH) if st else (BOARDS if x < .34 else PLANKS if x < .48 else MESH if x < .72 else PICKET); h = r.uniform(1.65, 2.0) if t in (SHEET, BOARDS, PLANKS) else 1.45 if t == MESH else 1.25; return t, h, r.choice(SHEETC if t == SHEET else TINT), r
     gates = {}
     for g in G:                                                           # street and outer fences
         for l in lines(g.simplify(.7).boundary):
-            pn = panels(l, 3.0); m = np.array([(a + b) / 2 for a, b in pn]); _, j = T.query(m); st = shapely.contains_xy(street, m[:, 0], m[:, 1]); d = np.array([H[own[q]]['poly'].distance(Point(z)) for q, z in zip(j, m)])
+            pn = panels(l, 3.0)
+            if not pn: continue
+            m = np.array([(a + b) / 2 for a, b in pn]); _, j = T.query(m); st = shapely.contains_xy(street, m[:, 0], m[:, 1]); d = shapely.distance(polys[own[j]], shapely.points(m))
             for i, ((a, b), k, s, e) in enumerate(zip(pn, own[j], st, d)):
                 if s and np.hypot(*(b - a)) > 2.4 and (k not in gates or e < gates[k][0]): gates[k] = (e, len(out))
                 t, h, col, r = typ(int(k), bool(s)); out.append([*a, *b, t, h, *col, int(k), int(s)])
@@ -80,7 +82,9 @@ def plots(c):
     for a, b, k in zip(A[ok], B[ok], key[ok]): by[tuple(k)].append(LineString([a, b]))
     Gu = unary_union(G); shapely.prepare(Gu)
     for (p, q), segs in by.items():                                        # fences between neighbours
-        g = linemerge(segs) if len(segs) > 1 else segs[0]; g = g.simplify(1.0).intersection(Gu); g = g.difference(near) if near.intersects(g) else g
+        g = linemerge(segs) if len(segs) > 1 else segs[0]; g = g.simplify(1.0)
+        if not Gu.contains(g): g = g.intersection(unary_union([G[i] for i in GT.query(g, predicate='intersects')]))
+        i = NT.query(g, predicate='intersects'); g = g.difference(unary_union([near[j] for j in i])) if len(i) else g
         t, h, col, r = typ(int(p if H[p]['seed'] > H[q]['seed'] else q), False)
         for l in lines(g):
             if l.length > 1.2: out += [[*a, *b, t, h, *col, int(p), 0] for a, b in panels(l, 3.0)]
@@ -88,11 +92,11 @@ def plots(c):
     Gs = Gu.buffer(-.8); shapely.prepare(Gs); extra = []
     for k, o in enumerate(H):
         r = random.Random(o['seed'] ^ 21); u = np.array([np.cos(o['ang']), np.sin(o['ang'])]); placed = []
-        for kind, sz, pb in (('shed', (r.uniform(3.2, 6.5), r.uniform(2.6, 3.8)), .72 if o['kind'] == 'house' else .35), ('green', (6.0, 3.0), .30), ('privy', (1.3, 1.3), .25)):
+        for kind, sz, pb in (('shed', (r.uniform(3.2, 6.5), r.uniform(2.6, 3.8)), .72 if o['kind'] == 'house' else .35), ('green', (6.0, 3.0), .30), ('privy', (1.3, 1.3), .25), ('bed', (6.4, 5.4), .80), ('bed', (6.4, 5.4), .45 if o['kind'] == 'house' else .25)):
             if r.random() > pb: continue
-            for _ in range(14):
-                q = np.array([o['x'], o['y']]) + np.array([r.uniform(-1, 1), r.uniform(-1, 1)]) * 21; d = u if r.random() < .5 else np.array([-u[1], u[0]]); n = np.array([-d[1], d[0]]); cor = np.array([q + d * sx * sz[0] / 2 + n * sy * sz[1] / 2 for sx, sy in ((1, 1), (1, -1), (-1, -1), (-1, 1), (0, 0))]); dd, j = T.query(cor)
-                if dd.min() < 2.2 or not (own[j] == k).all() or not shapely.contains_xy(Gs, cor[:, 0], cor[:, 1]).all() or any(np.hypot(*(q - z)) < 6.5 for z in placed) or c.school.near(Point(q)): continue
+            for _ in range(14 if kind != 'bed' else 30):
+                q = np.array([o['x'], o['y']]) + np.array([r.uniform(-1, 1), r.uniform(-1, 1)]) * (21 if kind != 'bed' or o['kind'] == 'house' else 12); d = u if r.random() < .5 else np.array([-u[1], u[0]]); n = np.array([-d[1], d[0]]); cor = np.array([q + d * sx * sz[0] / 2 + n * sy * sz[1] / 2 for sx, sy in ((1, 1), (1, -1), (-1, -1), (-1, 1), (0, 0))]); dd, j = T.query(cor)
+                if dd.min() < 2.2 or not (own[j] == k).all() or not shapely.contains_xy(Gs, cor[:, 0], cor[:, 1]).all() or any(np.hypot(*(q - z)) < (7.4 if kind == 'bed' else 6.5) for z in placed) or c.school.near(Point(q)): continue
                 placed.append(q); extra.append((kind, float(q[0]), float(q[1]), float(np.arctan2(d[1], d[0])), sz, o['seed'] ^ len(placed))); break
     return out, extra
 
