@@ -133,6 +133,7 @@ func _physics_process(dt: float) -> bool:
 		print("stuck at ", p.snapped(Vector3.ONE * 0.1), " street ", demo.map.street_at(p).get("name"), " in front: ", hit.collider.name if hit else "nothing", " aim ", path[0].snapped(Vector3.ONE * 0.1))
 		stuck = 0.0
 		for k in 3: if path.size() > 3: path.pop_front()
+		while path.size() > 2 and Vector2(path[1].x - path[0].x, path[1].z - path[0].z).length() < 0.5: path.pop_front()      # two streets share the point of their junction
 		demo.map.ensure_loaded(path[0], 60.0)
 		car.place(Transform3D(Basis.looking_at((path[1] - path[0]) * Vector3(1, 0, 1)), path[0]))
 	last = car.global_position

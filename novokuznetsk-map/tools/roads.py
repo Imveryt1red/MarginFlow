@@ -162,7 +162,10 @@ def markings(c, r, tin):
             w = next((w for w in L['roads'] if w.id == a['way']), None)
             if w is None: continue
             st, sg, l0 = stop_at(w.line, a); lines = ([a['width'] / 2 + .15] if not w.oneway else []) + ([0] if a['width'] > 5.4 else [])
-            for s in lines: strip(mk, c, tin, b, w.line, *((max(st - 21, 0), st - .6) if sg > 0 else (st + .6, min(st + 21, w.line.length))), sg * (l0 + s), .12)      # solid lines before the stop line follow the street
+            seg = [(max(st - 21, 0), st - .6) if sg > 0 else (st + .6, min(st + 21, w.line.length))]
+            for k in (w.line.project(Point(x['p'])) for x in L['cross'] if w.line.distance(Point(x['p'])) < 5): seg = [q for x, y in seg for q in ((x, min(y, k - 3.4)), (max(x, k + 3.4), y)) if q[1] - q[0] > .3]
+            for s in lines:
+                for x, y in seg: strip(mk, c, tin, b, w.line, x, y, sg * (l0 + s), .12)      # solid lines before the stop line follow the street and stop at the crossings
     # give-way teeth where a paved side street meets a main one
     for n, p, wd, ws in c.lJ.near(q):
         if any(np.hypot(*(p - C)) < 45 for C, J in lights): continue
