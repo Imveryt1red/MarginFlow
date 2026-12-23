@@ -1,0 +1,27 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://d0w5swriavrg2"
+path.bptc="res://.godot/imported/ground_n.webp-f122413e0342cf2bc64931b26643ce70.bptc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://novokuznetsk/textures/ground_n.webp"
+dest_files=["res://.godot/imported/ground_n.webp-f122413e0342cf2bc64931b26643ce70.bptc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.8
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=4
+slices/vertical=3

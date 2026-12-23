@@ -1,0 +1,88 @@
+shader_type spatial;
+render_mode cull_back, diffuse_burley, specular_schlick_ggx;
+// Земля и дороги. Один материал на все покрытия: номер покрытия лежит в COLOR.a,
+// COLOR.r - расстояние до края покрытия (или голая земля), COLOR.g - износ (или лес), COLOR.b - яркость.
+
+uniform sampler2DArray albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray normal_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float wetness : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 grass_tint : source_color = vec3(1.0);
+uniform float normal_strength : hint_range(0.0, 2.0) = 1.0;
+
+varying vec2 p;
+varying vec3 wn;
+varying flat int kind;
+
+void vertex() {
+	// вертикальные грани (бордюр, подпорная стенка) раскладываются по длине и высоте
+	p = abs(NORMAL.y) > 0.4 ? VERTEX.xz : vec2(dot(VERTEX.xz, normalize(vec2(-NORMAL.z, NORMAL.x) + 1e-5)), -VERTEX.y);
+	wn = NORMAL;
+	kind = int(COLOR.a * 255.0 + 0.5);
+}
+
+// asphalt, gravel, dirt, ballast, kerb, walk, path, plaza, concrete, pitch, sand, ground
+const float LAYER[12] = float[](0.0, 2.0, 3.0, 7.0, 8.0, 11.0, 3.0, 9.0, 8.0, 4.0, 10.0, 4.0);
+const float TILE[12] = float[](5.0, 4.0, 4.0, 2.0, 2.5, 4.0, 4.0, 2.0, 5.0, 4.0, 4.0, 4.0);
+
+void fetch(float layer, vec2 uv, vec2 dx, vec2 dy, float w, inout vec4 a, inout vec4 n) {
+	if (w > 0.004) {
+		a += textureGrad(albedo_tex, vec3(uv, layer), dx, dy) * w;
+		n += textureGrad(normal_tex, vec3(uv, layer), dx, dy) * w;
+	}
+}
+
+// трава: два по-разному повёрнутых образца прячут повтор рисунка
+void lawn(vec2 q, vec2 dx, vec2 dy, float w, float macro, inout vec4 a, inout vec4 n) {
+	if (w <= 0.004) { return; }
+	const mat2 R = mat2(vec2(0.108, 0.071), vec2(-0.071, 0.108));
+	float k = smoothstep(0.35, 0.65, macro);
+	vec4 g = vec4(0.0), m = vec4(0.0);
+	fetch(4.0, q * 0.25, dx * 0.25, dy * 0.25, 1.0 - k * 0.7, g, m);
+	fetch(4.0, R * q, R * dx, R * dy, k * 0.7, g, m);
+	g.rgb = mix(vec3(dot(g.rgb, vec3(0.3, 0.6, 0.1))), g.rgb, 0.66) * mix(vec3(0.62, 0.62, 0.66), vec3(1.02, 0.88, 0.90), macro) * grass_tint;
+	a += g * w;
+	n += m * w;
+}
+
+void fragment() {
+	float t = 1.0 / TILE[kind];
+	vec2 uv = p * t;
+	vec2 dx = dFdx(p), dy = dFdy(p);
+	float macro = texture(albedo_tex, vec3(p / 62.5, 1.0)).a * 0.6 + texture(albedo_tex, vec3(p / 25.0, 5.0)).a * 0.4;
+	float fine = textureGrad(albedo_tex, vec3(p * 0.25, 3.0), dx * 0.25, dy * 0.25).a;
+	vec4 a = vec4(0.0), n = vec4(0.0);
+	float bright = 1.0;
+	if (kind == 11) {
+		float bare = smoothstep(0.48, 1.05, COLOR.r + (fine - 0.5) * 0.7 + (macro - 0.5) * 0.45);
+		float wood = smoothstep(0.35, 0.65, COLOR.g + (macro - 0.5) * 0.35) * (1.0 - bare);
+		fetch(6.0, p * 0.25, dx * 0.25, dy * 0.25, bare * 0.25, a, n);
+		fetch(3.0, p * 0.25, dx * 0.25, dy * 0.25, bare * 0.75, a, n);
+		fetch(5.0, p * 0.25, dx * 0.25, dy * 0.25, wood, a, n);
+		a.rgb = mix(vec3(dot(a.rgb, vec3(0.3, 0.6, 0.1))), a.rgb, 0.72) * mix(vec3(0.72, 0.70, 0.72), vec3(1.25, 1.24, 1.26), bare);
+		lawn(p, dx, dy, 1.0 - bare - wood, macro, a, n);
+		a.rgb *= mix(0.78, 1.22, COLOR.b);
+	} else if (kind == 0) {
+		float old = smoothstep(0.25, 0.75, COLOR.g + (macro - 0.5) * 0.5);
+		fetch(0.0, uv, dx * t, dy * t, 1.0 - old, a, n);
+		fetch(1.0, uv, dx * t, dy * t, old, a, n);
+		float dust = 1.0 - smoothstep(0.0, 0.42, COLOR.r + (fine - 0.5) * 0.25);
+		a.rgb = mix(vec3(dot(a.rgb, vec3(0.33))), a.rgb, 0.45) * 1.55 + 0.022;
+		a.rgb = mix(a.rgb, vec3(0.20, 0.18, 0.15), dust * 0.5);
+		a.rgb *= 0.82 + 0.36 * macro;
+	} else {
+		float soft = (kind == 1 || kind == 2 || kind == 6 || kind == 10) ? 1.0 - smoothstep(0.02, 0.30, COLOR.r + (fine - 0.5) * 0.30) : 0.0;
+		fetch(LAYER[kind], uv, dx * t, dy * t, 1.0 - soft, a, n);
+		a.rgb *= 0.84 + 0.32 * macro;
+		lawn(p, dx, dy, soft, macro, a, n);
+		if (kind == 4) { a.rgb *= 0.86; }
+		if (kind == 9) { a.rgb *= vec3(0.80, 0.98, 0.78); }
+	}
+	float up = smoothstep(0.5, 0.8, wn.y);
+	vec2 nn = (n.rg * 2.0 - 1.0) * normal_strength * up;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn + vec3(nn.x, 0.0, -nn.y)), 0.0)).xyz);
+	ALBEDO = a.rgb * mix(1.0, 0.62, wetness);
+	ROUGHNESS = mix(n.b, 0.18, wetness * up);
+	SPECULAR = 0.35;
+	AO = n.a;
+	AO_LIGHT_AFFECT = 0.4;
+}

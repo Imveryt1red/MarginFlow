@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" load_steps=6 format=3]
+
+[ext_resource type="Shader" path="../shaders/city.gdshader" id="1"]
+[ext_resource type="CompressedTexture2DArray" path="../textures/mat_a.webp" id="2"]
+[ext_resource type="CompressedTexture2DArray" path="../textures/mat_n.webp" id="3"]
+[ext_resource type="CompressedTexture2DArray" path="../textures/open_a.webp" id="4"]
+[ext_resource type="CompressedTexture2DArray" path="../textures/open_n.webp" id="5"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1")
+shader_parameter/mat_a = ExtResource("2")
+shader_parameter/mat_n = ExtResource("3")
+shader_parameter/open_a = ExtResource("4")
+shader_parameter/open_n = ExtResource("5")

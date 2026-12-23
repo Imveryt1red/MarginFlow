@@ -1,0 +1,285 @@
+"""Things standing along the streets and in the yards: lamps, poles, wires, signs, stops, fences, parked cars, trees."""
+import random
+from scipy import ndimage as ni
+from roads import *
+from houses import SIGN, sign
+from models import SPECIES
+import houses
+
+TREE_H = dict(birch=14, poplar=18, maple=9, apple=4.6, pine=17, spruce=15, shrub=2.4); TREE_R = dict(birch=2.6, poplar=3.5, maple=3.7, apple=2.1, pine=3.3, spruce=3.1, shrub=1.5); CELLS = 4; CW = CHUNK / CELLS
+FAR = dict(lamp=420, woodpole=420, trampole=420, tower=2600, shelter_a=420, shelter_b=420, bench=110, dump=200, playground=240, greenhouse=260, barrier=300, wires=240, sign=230, car=240, fence=520)
+
+
+class Props:
+    def __init__(s, c, r, tin):
+        s.c, s.r, s.tin, s.b = c, r, tin, r['b'].bounds; s.I = collections.defaultdict(list); s.lights = []; s.posts = []; s.wire = Mesh(); s.solid = Mesh(); s.sign = Mesh(); s.fence = Mesh(); s.lab = None
+
+    def inside(s, x, y): return s.b[0] <= x < s.b[2] and s.b[1] <= y < s.b[3]
+
+    def label(s, P):
+        """ground label under points, -1 outside"""
+        P = np.asarray(P, float).reshape(-1, 2); out = np.full(len(P), -1); i, j = s.tin.t.query(shapely.points(P), predicate='intersects'); _, f = np.unique(i, return_index=True); out[i[f]] = s.r['lab'][j[f]]; return out
+
+    def put(s, name, x, y, d=None, yaw=None, sc=1., z=None):
+        if not s.inside(x, y): return False
+        z = float(s.tin.at([[x, y]], s.c)[0]) if z is None else z; yaw = float(np.arctan2(-d[0], d[1])) if d is not None else yaw or 0.; s.I[name].append((x, y, z, yaw, sc, sc)); return z
+
+
+def free(p, s, bad=(ASPH, GRAVEL, DIRT, BALLAST, KERB, CONCRETE, PLAZA)): return s.label([p])[0] not in bad and not s.c.lB.near(Point(p), .8)
+
+
+def catenary(M, a, b, sag, r=.012, n=8, col=(40, 42, 44)): t = np.linspace(0, 1, n + 1)[:, None]; P = np.asarray(a) * (1 - t) + np.asarray(b) * t; P[:, 2] -= sag * 4 * (t * (1 - t))[:, 0]; M.tube(P, r, col, 3, MAT['plainpaint'])
+
+
+def street_poles(s):
+    """lamp posts along lit streets, timber poles with wires along the private ones"""
+    c = s.c; q = box(*s.b).buffer(60)
+    for w in c.lW.near(q):
+        if w.kind != 'road' or w.bridge or w.tunnel or w.line.length < 24 or w.surface == 'dirt' and w.cls in ('track',): continue
+        T = w.line.length; urb = c.urban.contains(w.line.interpolate(T / 2)); lit = w.surface == 'asphalt' and ((w.rank >= 4 and (urb or len(c.lB.near(w.line.interpolate(T / 2), 90)) > 1)) or urb and w.cls in ('residential', 'unclassified', 'service', 'living_street') and T > 40); priv = not lit and not urb and w.cls in ('residential', 'unclassified', 'living_street') and len(c.lB.near(w.line.interpolate(T / 2), 60)) > 1
+        if not (lit or priv): continue
+        st = 34. if lit else 36.; n = max(1, int(T / st)); rng = random.Random(w.id); side = 1 if w.oneway or rng.random() < .5 else -1; prev = None; off = w.width / 2 + (.75 if w.kerb else 1.35)
+        for i in range(n):
+            t = (i + .5) * T / n; p = np.array(w.line.interpolate(t).coords[0]); v = np.array(w.line.interpolate(min(t + 1, T)).coords[0]) - np.array(w.line.interpolate(max(t - 1, 0)).coords[0]); v /= np.hypot(*v) + 1e-9; nn = np.array([v[1], -v[0]]) * side; g = p + nn * off; ok = None
+            if not (s.b[0] - 45 < g[0] < s.b[2] + 45 and s.b[1] - 45 < g[1] < s.b[3] + 45): prev = None; continue
+            for e in (0, .6, 1.4, 2.4):
+                h = g + nn * e
+                if any(o.id != w.id and o.kind in ('road', 'rail', 'tram') and not o.bridge and o.line.distance(Point(h)) < (o.width / 2 if o.kind == 'road' else 1.6) + .35 for o in c.lW.near(Point(h), 14)) or c.lB.near(Point(h), .8) or c.parking.near(Point(h)): continue
+                ok = h; break
+            if ok is None: prev = None; continue
+            z = float(c.z(*ok)) + (.15 if w.kerb else 0.); name = 'lamp' if lit else 'woodpole'
+            if s.inside(*ok): s.put(name, *ok, d=-nn, z=z); f = 2.15 if lit else 1.05; s.lights.append((*(ok - nn * f), z + (8.9 if lit else 7.7), 1. if lit else .55)); s.posts.append((*ok, z, .13, 8.5))
+            if priv and prev is not None and s.inside(*((ok + prev[0]) / 2)):
+                a, b = prev[:2]; ta, tb = np.array([-b[1], b[0]]), np.array([-nn[1], nn[0]])
+                for x in (-.55, -.2, .2, .55): catenary(s.wire, (*(a + ta * x), prev[2] + 8.42), (*(ok + tb * x), z + 8.42), .55)
+            prev = (ok, nn, z) if priv else None
+
+
+def tram(s):
+    """poles and contact wire of the tram line"""
+    c = s.c; T_ = [w for w in c.lW.near(box(*s.b).buffer(50)) if w.kind == 'tram']; allt = c.lW
+    for w in T_:
+        P, z = c.prof[w.id]; ln = LineString(P); T = ln.length; d = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; H = lambda t: float(np.interp(t, d, z)) if w.bridge else float(c.z(*ln.interpolate(t).coords[0]))
+        n = max(1, int(np.ceil(T / 11))); t = np.linspace(0, T, n + 1); Q = np.array([(*ln.interpolate(k).coords[0], H(k) + 5.75) for k in t]); m = (Q[:-1] + Q[1:]) / 2
+        for i in range(n):
+            if s.inside(*m[i][:2]): s.wire.tube(Q[i:i + 2], .011, (52, 46, 40), 3, MAT['plainpaint'])
+        if w.tags.get('service') == 'yard': continue
+        k = max(1, int(round(T / 33)))
+        for i in range(k):
+            t0 = (i + .5) * T / k; p = np.array(ln.interpolate(t0).coords[0]); v = np.array(ln.interpolate(min(t0 + 1, T)).coords[0]) - np.array(ln.interpolate(max(t0 - 1, 0)).coords[0]); v /= np.hypot(*v) + 1e-9; nr = np.array([v[1], -v[0]])
+            if not s.inside(*p): continue
+            other = [o for o in c.lW.near(Point(p), 6.5) if o.kind == 'tram' and o.id != w.id and abs(o.line.distance(Point(p))) > 2]; sd = 1
+            if other: k2 = np.array(other[0].line.interpolate(other[0].line.project(Point(p))).coords[0]) - p; sd = -1 if k2 @ nr > 0 else 1
+            for off in (3.3, 2.6, 4.2, 5.2, -3.3):
+                h = p + nr * sd * off
+                if not c.lB.near(Point(h), .5) and not any(o.kind == 'road' and o.line.distance(Point(h)) < o.width / 2 + .3 for o in c.lW.near(Point(h), 10)): break
+            else: continue
+            zh = float(c.z(*h)); dr = -nr * np.sign((h - p) @ nr); s.put('trampole', *h, d=dr, z=zh); s.posts.append((*h, zh, .13, 8.)); s.wire.tube([(*h, zh + 6.3), (*(p), H(t0) + 5.75)], .01, (52, 46, 40), 3, MAT['plainpaint'])
+
+
+def power(s):
+    """lattice towers with their conductors along the mapped lines"""
+    c = s.c; tw = {i for i, x, y, t in c.P[('power', 'tower')]}
+    if not hasattr(c, '_lines'):
+        c._lines = []; c._yaw = {}
+        for i, (nd, t) in c.ways.items():
+            if t.get('power') != 'line': continue
+            xy = np.c_[fwd([c.nodes[n][0] for n in nd], [c.nodes[n][1] for n in nd])]
+            for k in range(len(nd)):
+                a, b = xy[max(k - 1, 0)], xy[min(k + 1, len(nd) - 1)]; d = (b - a) / (np.hypot(*(b - a)) + 1e-9); c._yaw.setdefault(nd[k], (xy[k], d))
+            c._lines += [(xy[k], xy[k + 1], c._yaw[nd[k]][1], c._yaw[nd[k + 1]][1], nd[k] in tw or True) for k in range(len(nd) - 1)]
+    for i, x, y, t in c.P[('power', 'tower')]:
+        if s.inside(x, y): d = c._yaw.get(i, ((x, y), np.array([0, 1.])))[1]; s.put('tower', x, y, d=d, z=float(c.z(x, y))); s.posts.append((x, y, float(c.z(x, y)), 1.6, 20.))
+    for a, b, da, db, _ in c._lines:
+        m = (a + b) / 2; L = np.hypot(*(b - a))
+        if not s.inside(*m) or L > 700: continue
+        na, nb = np.array([-da[1], da[0]]), np.array([-db[1], db[0]]); za, zb = float(c.z(*a)), float(c.z(*b))
+        for z, l in ((17.6, 3.6), (20.6, 4.6), (23.8, 3.4)):
+            for q in (-1, 1): catenary(s.wire2, (*(a + na * q * l), za + z - 1.3), (*(b + nb * q * l), zb + z - 1.3), L * L / 11000, .035, 14, (96, 98, 100))
+        catenary(s.wire2, (*a, za + 27), (*b, zb + 27), L * L / 14000, .03, 14, (96, 98, 100))
+
+
+def stops(s):
+    """shelters with the real stop names, yellow plates"""
+    c = s.c
+    for i, x, y, name, kind in c.stops:
+        if not s.inside(x, y) and not box(*s.b).buffer(20).contains(Point(x, y)): continue
+        p = np.array([x, y]); rd = [w for w in c.lW.near(Point(p), 32) if w.kind == 'road' and w.rank >= 3 and not w.bridge]
+        if not rd: continue
+        if kind == 'bus':
+            w = min(rd, key=lambda w: w.line.distance(Point(p)) - w.width / 2); t = w.line.project(Point(p)); a = np.array(w.line.interpolate(t).coords[0]); v = np.array(w.line.interpolate(min(t + 1, w.line.length)).coords[0]) - np.array(w.line.interpolate(max(t - 1, 0)).coords[0]); v /= np.hypot(*v) + 1e-9; r = np.array([v[1], -v[0]]); sd = 1 if (p - a) @ r > -.5 else -1; r = r * sd; base = a + r * (w.width / 2 + 2.9); go = v * sd
+        else:
+            w = min((w for w in c.lW.near(Point(p), 12) if w.kind == 'tram'), key=lambda w: w.line.distance(Point(p)), default=None)
+            if w is None: continue
+            t = w.line.project(Point(p)); a = np.array(w.line.interpolate(t).coords[0]); v = np.array(w.line.interpolate(min(t + 1, w.line.length)).coords[0]) - np.array(w.line.interpolate(max(t - 1, 0)).coords[0]); v /= np.hypot(*v) + 1e-9; r = np.array([v[1], -v[0]]); base = None; go = v
+            for sd in (1, -1):
+                for o in (3.6, 5.2, 7.0, 9.5):
+                    h = a + r * sd * o
+                    if free(h, s) and base is None: base = h; r = r * sd; go = v * sd; break
+            if base is None: continue
+        if c.lB.near(Point(base), 2.0) or any(o.kind in ('road', 'tram') and o.line.distance(Point(base)) < o.width / 2 + 1.2 for o in c.lW.near(Point(base), 12)): base = base + r * 1.6
+        if not s.inside(*base): continue
+        z = float(c.z(*base)) + .02; s.put('shelter_a' if i % 2 else 'shelter_b', *base, d=-r, z=z); q = base - go * 4.0 - r * 1.7; s.put('stop_a' if kind == 'bus' else 'stop_t', *q, d=go); uv = c.uv.get(('t', name)); tl = np.array([r[1], -r[0]]); tl = tl if np.cross([*tl, 0], [0, 0, 1])[:2] @ -r > 0 else -tl
+        if uv: houses.SIGN[0] = s.sign; sign(dict(uv=uv[:4], aspect=uv[4], glow=40), base - r * 1.28, tl, z + 2.72, 3.6, .36)
+        s.boxes.append((*base, z, float(np.arctan2(tl[1], tl[0])), 4.6, 1.7, 2.5))
+
+
+def signs(s):
+    c = s.c; q = box(*s.b).buffer(25); L = s.r['L']
+    def right(w, t, sg, off=1.0): p = np.array(w.line.interpolate(float(np.clip(t, 0, w.line.length))).coords[0]); v = np.array(w.line.interpolate(float(np.clip(t + 1, 0, w.line.length))).coords[0]) - np.array(w.line.interpolate(float(np.clip(t - 1, 0, w.line.length))).coords[0]); v = v / (np.hypot(*v) + 1e-9) * sg; return p + np.array([v[1], -v[0]]) * (w.width / 2 + off), v
+    def ok(p): return not any(o.kind in ('road', 'tram', 'rail') and not o.bridge and o.line.distance(Point(p)) < (o.width / 2 if o.kind == 'road' else 1.5) + .25 for o in c.lW.near(Point(p), 9)) and not c.lB.near(Point(p), .4)
+    for x in L['cross']:                                                   # crossing signs on both approaches
+        if x.get('signal'): continue
+        for sg in (1, -1):
+            v = np.asarray(x['v']) * sg; r = np.array([v[1], -v[0]]); p = np.asarray(x['p']) - v * 2.6 + r * (x['w'] / 2 + .8)
+            if ok(p) and s.inside(*p): s.put('sign_cross_r', *p, d=v)
+    for n, p, wd, ws in c.lJ.near(q):                                      # priority signs where paved side streets join
+        if any(np.hypot(p[0] - J['x'], p[1] - J['y']) < 45 for J in c.lights): continue
+        top = max(ws, key=lambda o: (o.rank, o.width))
+        if top.rank < 4: continue
+        side = 0
+        for o in ws:
+            if o.rank >= top.rank or o.cls not in ('residential', 'tertiary', 'unclassified', 'secondary') or o.width < 4.5: continue
+            for end in ([-1] if o.nodes[-1] == n else []) + ([1] if o.nodes[0] == n else []):
+                if o.oneway and end == 1 or o.line.length < 22: continue
+                t = top.width / 2 + 5; h, v = right(o, o.line.length - t if end < 0 else t, 1 if end < 0 else -1); side = 1
+                if ok(h) and s.inside(*h): s.put('sign_yield', *h, d=v)
+        if side and top.surface == 'asphalt':
+            for w in {top.id: top}.values():
+                k = w.line.project(Point(p))
+                for sg in (1, -1) if not w.oneway else (1,):
+                    if 24 < k - sg * 22 < w.line.length - 2 or (sg < 0 and k + 22 < w.line.length):
+                        h, v = right(w, k - sg * 22, sg)
+                        if ok(h) and s.inside(*h): s.put('sign_main', *h, d=v)
+    for i, x, y, t in c.P[('railway', 'level_crossing')]:                  # level crossings
+        if not q.buffer(30).contains(Point(x, y)): continue
+        for w in c.lW.near(Point(x, y), 1.0):
+            if w.kind != 'road': continue
+            k = w.line.project(Point(x, y)); rl = [o for o in c.lW.near(Point(x, y), 9) if o.kind == 'rail']
+            for sg in (1, -1):
+                far = max([w.line.project(w.line.intersection(o.line)) * 0 + abs(w.line.project(o.line.interpolate(o.line.project(Point(x, y)))) - k) for o in rl] or [0]); t0 = k - sg * (6.5 + min(far, 9))
+                if not 0 < t0 < w.line.length: continue
+                h, v = right(w, t0, sg, .9)
+                if s.inside(*h): s.put('sign_andreas', *h, d=v); w.rank >= 4 and s.put('barrier', *(h + np.array([v[1], -v[0]]) * .4), d=v)
+                h, v = right(w, k - sg * 50, sg, .9)
+                if 0 < k - sg * 50 < w.line.length and s.inside(*h) and ok(h): s.put('sign_rail', *h, d=v)
+    for p, t, i in c.school.near(q):
+        if t.get('amenity') == 'hospital': continue
+        for w in c.lW.near(p, 25):
+            if w.kind == 'road' and w.rank >= 2 and w.surface == 'asphalt' and w.line.length > 60:
+                k = w.line.project(p.centroid)
+                for sg in (1, -1) if not w.oneway else (1,):
+                    h, v = right(w, k - sg * 45, sg)
+                    if ok(h) and s.inside(*h): s.put('sign_children', *h, d=v)
+                break
+    for p, t, i in c.parking.near(q):
+        if p.area > 250: h = np.array(p.exterior.interpolate(.5).coords[0]); (s.inside(*h) and ok(h)) and s.put('sign_parking', *h, d=(0, 1))
+
+
+def yards(s):
+    c = s.c; q = box(*s.b).buffer(20); rng = random.Random(int(s.b[0]) * 7 + int(s.b[1])); used = []
+    for o in c.lB.near(q):
+        if o['kind'] != 'flats': continue
+        for k, (x, y, nx, ny) in enumerate(o['doors']):
+            t = np.array([-ny, nx]); p = np.array([x, y]) + np.array([nx, ny]) * 2.3 + t * 2.6
+            if s.inside(*p) and free(p, s): s.put('bench', *p, d=(nx, ny))
+        if o['seed'] % 3 == 0:                                            # container pad near the yard road
+            for w in sorted([w for w in c.lW.near(o['poly'], 26) if w.kind == 'road' and w.cls == 'service' and w.line.length > 20], key=lambda w: w.id)[:3]:
+                t = w.line.length * (.3 + .4 * (o['seed'] % 7) / 7); a = np.array(w.line.interpolate(t).coords[0]); b = np.array(w.line.interpolate(min(t + 1, w.line.length)).coords[0]); v = (b - a) / (np.hypot(*(b - a)) + 1e-9); n = np.array([v[1], -v[0]]); ok = False
+                for sg in (1, -1):
+                    h = a + n * sg * (w.width / 2 + 2.0)
+                    if all(free(h + v * dx + n * dy, s) for dx in (-2.8, 0, 2.8) for dy in (-1, 1)) and all(np.hypot(*(h - u)) > 60 for u in used):
+                        if s.inside(*h): s.put('dump', *h, d=-n * sg); s.boxes.append((*h, float(c.z(*h)), float(np.arctan2(v[1], v[0])), 5.6, 2.2, 1.7))
+                        used.append(h); ok = True; break
+                if ok: break
+    for p, t, i in c.play.near(q):
+        h = np.array(p.representative_point().coords[0]) if not p.contains(p.centroid) else np.array(p.centroid.coords[0]); L_, W_, a = obb_(p)
+        if s.inside(*h) and p.area > 60: s.put('playground', *h, yaw=a, sc=min(1., W_ / 9))
+    # parked cars: along yard roads and on parking lots
+    for w in c.lW.near(q):
+        if w.kind != 'road' or w.cls not in ('service', 'living_street', 'residential') or w.surface != 'asphalt' or w.line.length < 18 or not c.urban.contains(w.line.interpolate(.5, True)) or w.bridge: continue
+        r = random.Random(w.id ^ 5); t = 6.
+        while t < w.line.length - 6:
+            t += r.uniform(5.2, 19)
+            if t > w.line.length - 6: break
+            a = np.array(w.line.interpolate(t).coords[0]); b = np.array(w.line.interpolate(t + .5).coords[0]); v = (b - a) / (np.hypot(*(b - a)) + 1e-9); sg = r.choice((1, -1)); n = np.array([v[1], -v[0]]) * sg; h = a + n * (w.width / 2 - (.95 if w.width > 6 else -.35)); k = r.randrange(8)
+            if s.inside(*h) and not any(o.id != w.id and o.kind in ('road', 'foot') and o.line.distance(Point(h)) < o.width / 2 + 2.8 for o in c.lW.near(Point(h), 9)) and not c.lB.near(Point(h), 2.6) and all(np.hypot(h[0] - x['p'][0], h[1] - x['p'][1]) > 9 for x in s.r['L']['cross']): s.put(f'car{k}', *h, yaw=float(np.arctan2(v[1], v[0])) + (np.pi if r.random() < .5 else 0)); s.boxes.append((*h, float(c.z(*h)), float(np.arctan2(v[1], v[0])), 4.3, 1.8, 1.45))
+    for p, t, i in c.parking.near(q):
+        if p.area < 120: continue
+        r = random.Random(i); L_, W_, a = obb_(p); m = np.array(p.centroid.coords[0]); u = np.array([np.cos(a), np.sin(a)]); n = np.array([-u[1], u[0]]); y = -W_ / 2 + 2.9; flip = 0; g = p.buffer(-.4); shapely.prepare(g)
+        while y < W_ / 2 - 2:
+            for x in np.arange(-L_ / 2 + 1.8, L_ / 2 - 1.5, 2.7):
+                h = m + u * x + n * y
+                if r.random() < .42 and s.inside(*h) and g.contains(LineString([h - n * 2.3, h + n * 2.3])) and not any(o.kind == 'road' and o.line.distance(Point(h)) < o.width / 2 + 1.6 for o in c.lW.near(Point(h), 6)): s.put(f'car{r.randrange(8)}', *h, yaw=float(np.arctan2(n[1], n[0])) + (np.pi if r.random() < .5 else 0)); s.boxes.append((*h, float(c.z(*h)), float(np.arctan2(n[1], n[0])), 4.3, 1.8, 1.45))
+            y += 5.6 if flip % 2 else 11.8; flip += 1
+
+
+def obb_(p):
+    from footprints import obb
+    return obb(p)
+
+
+def fences(s):
+    F, extra = s.c.yards; m = (F[:, 0] + F[:, 2]) / 2, (F[:, 1] + F[:, 3]) / 2; k = (m[0] >= s.b[0]) & (m[0] < s.b[2]) & (m[1] >= s.b[1]) & (m[1] < s.b[3]); f = F[k].astype(float); s.fpan = f
+    if len(f):
+        a, b = f[:, :2], f[:, 2:4]; za, zb = s.tin.at(a, s.c), s.tin.at(b, s.c); h = f[:, 5]; P = np.stack([np.c_[a, za - .06], np.c_[b, zb - .06], np.c_[b, zb + h], np.c_[a, za + h]], 1); t = b - a; t /= np.hypot(*t.T)[:, None] + 1e-9; N = np.c_[t[:, 1], -t[:, 0], np.zeros(len(t))]; jt = np.random.default_rng(3).uniform(.93, 1.05, (len(f), 1)); C = np.c_[np.clip(f[:, 6:9] * jt, 0, 255), f[:, 4]]
+        # short leftovers show only a part of the panel
+        u = np.clip(np.hypot(*(b - a).T) / 3.0, .15, 1.); U = np.stack([np.c_[np.zeros(len(f)), np.ones(len(f))], np.c_[u, np.ones(len(f))], np.c_[u, np.zeros(len(f))], np.zeros((len(f), 2))], 1); s.fence.add(P.reshape(-1, 3), np.repeat(N, 4, 0), np.repeat(C, 4, 0), U.reshape(-1, 2)); s.fz = np.c_[a, za, b, zb, h]
+    for kind, x, y, an, sz, seed in extra:
+        if not s.inside(x, y): continue
+        if kind == 'green': s.put('greenhouse', x, y, yaw=an - np.pi / 2); continue
+        r = random.Random(seed); u = np.array([np.cos(an), np.sin(an)]); v = np.array([-u[1], u[0]]); q = np.array([x, y]); cor = [q + u * i * sz[0] / 2 + v * j * sz[1] / 2 for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; poly = Polygon(cor)
+        o = dict(id=-1, poly=poly, tags={}, kind='shed', floors=1, area=poly.area, L=sz[0], W=sz[1], x=x, y=y, seed=seed, color=r.choice(['weathered', 'weathered', 'brown', 'green', 'rust']), roofcol=r.choice(['slate', 'slate', 'grey', 'bitumen', 'red']), roof='shed' if kind == 'privy' or r.random() < .5 else 'gable', plan=__import__('plan').edges(poly)); houses.shed(houses.Site(s.c, o, s.solid)); s.walls.append((poly, float(s.c.z(x, y)) + 2.6))
+
+
+# ------------------------------------------------------------------ trees
+def trees(s):
+    """tree tops are the local maxima of the measured canopy height; species follow the conifer map"""
+    c = s.c
+    if not hasattr(c, 'chm'): c.chm = np.load(BUILD + '/chm2.npy', mmap_mode='r')
+    x0, y0, x1, y1 = s.b; m = 12; j0, j1 = int((x0 - X0) / RES) - m, int((x1 - X0) / RES) + m; i0, i1 = int((Y1 - y1) / RES) - m, int((Y1 - y0) / RES) + m; ii, jj = np.clip(np.arange(i0, i1), 0, c.chm.shape[0] - 1), np.clip(np.arange(j0, j1), 0, c.chm.shape[1] - 1)
+    H = np.array(c.chm[ii[0]:ii[-1] + 1, jj[0]:jj[-1] + 1], np.float32); H = np.nan_to_num(H); rs = np.random.default_rng(abs(int(x0) * 31 + int(y0))); G = ni.gaussian_filter(H, .6) + rs.random(H.shape) * .02; mx3, mx5 = ni.maximum_filter(G, 3), ni.maximum_filter(G, 5); top = (G > 1.7) & np.where(G > 9, G >= mx5, G >= mx3); deep = ni.distance_transform_edt(ni.binary_closing(H > 3, iterations=2)) * RES; a, b = np.nonzero(top)
+    x = X0 + (b + jj[0]) * RES + rs.uniform(-.9, .9, len(a)); y = Y1 - (a + ii[0]) * RES + rs.uniform(-.9, .9, len(a)); h = H[a, b]; dp = deep[a, b]; k = (x >= x0) & (x < x1) & (y >= y0) & (y < y1); x, y, h, dp = x[k], y[k], h[k], dp[k]
+    if not len(x): return
+    # the inside of a wood is thinned out: from the roads nobody sees it
+    lab = s.label(np.c_[x, y]); ok = ~np.isin(lab, (ASPH, GRAVEL, DIRT, BALLAST, KERB, WALK, PLAZA, CONCRETE, PITCH, PATH)); rd = [w.line for w in c.lW.near(box(*s.b).buffer(60)) if w.kind in ('road', 'rail', 'tram')]; dr = dist_to(np.c_[x, y], unary_union(rd)) if rd else np.full(len(x), 99.); keep = np.where((dp > 26) & (dr > 32), .42, np.where((dp > 12) & (dr > 22), .72, 1.)); ok &= rs.random(len(x)) < keep
+    bl = [o['poly'].buffer(1.3) for o in c.lB.near(box(*s.b))]
+    if bl: u = unary_union(bl); shapely.prepare(u); ok &= ~shapely.contains_xy(u, x, y)
+    ok &= ~(dr < 2.0); near = np.array([bool(w.line.distance(Point(p, q)) < (w.width / 2 + .9 if w.kind == 'road' else 3.0)) if (w := min(c.lW.near(Point(p, q), 9), key=lambda w: w.line.distance(Point(p, q)) - w.width / 2, default=None)) is not None and w.kind != 'foot' else False for p, q in zip(x, y)]) if len(x) < 9000 else dr < 4; ok &= ~near
+    x, y, h, dp = x[ok], y[ok], h[ok], dp[ok]; P = np.c_[x, y]
+    if not len(x): return
+    z = s.tin.at(P, c); con = tint(c, P)['conifer']; urb = shapely.contains_xy(c.urban, x, y); wood = dp > 8; q = rs.random(len(x)); sp = np.zeros(len(x), int); idx = {k: i for i, k in enumerate(SPECIES)}
+    pick = lambda tab: np.searchsorted(np.cumsum([w for _, w in tab]) / sum(w for _, w in tab), q, side='right').clip(0, len(tab) - 1); arr = lambda tab: np.array([idx[k] for k, _ in tab])
+    def use(mask, tab): sp[mask] = arr(tab)[pick(tab)][mask]
+    use(np.ones(len(x), bool), [('birch', 5), ('poplar', 3), ('maple', 2.2)]); use(wood, [('birch', 5.5), ('poplar', 3.6), ('maple', .8), ('spruce', .6)]); use(wood & (con > .35), [('spruce', 5), ('pine', 3), ('birch', 2)]); use(wood & (con > .65), [('pine', 5), ('spruce', 4), ('birch', .6)]); use(urb, [('poplar', 4), ('birch', 2.6), ('maple', 2.4), ('spruce', .5), ('apple', .6)]); low = h < 5.2; use(low, [('maple', 3), ('apple', 4), ('birch', 1.4), ('shrub', 1.6), ('spruce', .4)]); use(h < 2.8, [('shrub', 7), ('apple', 2)])
+    HM = np.array([TREE_H[k] for k in SPECIES]); RM = np.array([TREE_R[k] for k in SPECIES]); sc = np.clip(h / HM[sp], .42, 1.65); wd = sc * rs.uniform(.86, 1.16, len(sc)); yaw = rs.integers(0, 64, len(sc)) / 64 * 2 * np.pi
+    s.T = dict(x=x, y=y, z=z - .12, sp=sp, sc=sc, wd=wd, yaw=yaw, size=np.maximum(HM, 2 * RM)[sp] * 1.06)
+    big = (h > 4.5) & (dp < 30)
+    for i in np.nonzero(big)[0]: s.posts.append((x[i], y[i], z[i], .10 + .012 * h[i], 5.))
+
+
+def buffer(x, y, z, yaw, wd, sc, o, custom=None):
+    """MultiMesh buffer: rows of the basis with the origin, in Godot axes"""
+    c, s_ = np.round(np.cos(yaw) * wd * 128) / 128, np.round(np.sin(yaw) * wd * 128) / 128; n = len(x); B = np.zeros((n, 12 if custom is None else 16), np.float32); q = lambda v, k: np.round(v * k) / k
+    B[:, 0] = c; B[:, 2] = s_; B[:, 3] = q(x - o[0], 32); B[:, 5] = q(sc, 64); B[:, 7] = q(z, 32); B[:, 8] = -s_; B[:, 10] = c; B[:, 11] = q(-(y + 0) + o[1], 32)
+    if custom is not None: B[:, 12] = custom
+    return B.ravel()
+
+
+def build(c, r, tin, solid):
+    s = Props(c, r, tin); s.solid = solid; s.wire2 = Mesh(); s.boxes = []; s.walls = []; s.T = None; s.fz = np.zeros((0, 7))
+    street_poles(s); tram(s); power(s); stops(s); signs(s); yards(s); fences(s); trees(s); return s
+
+
+def multis(s, o):
+    """instance lists of the chunk"""
+    out = []; name = lambda n: n if not n.startswith(('sign_', 'stop_')) else 'sign'
+    for k, L in s.I.items():
+        a = np.array(L); far = FAR.get('car' if k.startswith('car') else name(k), 300); out.append(dict(name=k, model=k + '.res', count=len(a), far=float(far), shadow=k not in ('tower',), buffer=buffer(a[:, 0], a[:, 1], a[:, 2], a[:, 3], a[:, 4], a[:, 5], o)))
+    T = s.T
+    if T is not None:
+        cx, cy = ((T['x'] - s.b[0]) // CW).astype(int).clip(0, 3), ((s.b[3] - T['y']) // CW).astype(int).clip(0, 3); cell = cy * 4 + cx
+        for k in np.unique(cell):
+            m = cell == k; g = lambda n, q=m: T[n][q]; out.append(dict(name=f'far{k}', model='impostor.res', count=int(m.sum()), near=175., far=900., shadow=False, custom=True, buffer=buffer(g('x'), g('y'), g('z'), g('yaw'), g('wd') * g('size'), g('sc') * g('size'), o, g('sp').astype(float))))
+            for q in np.unique(T['sp'][m]): e = m & (T['sp'] == q); out.append(dict(name=f'{SPECIES[q]}{k}', model=SPECIES[q] + '.res', count=int(e.sum()), far=175., shadow=True, buffer=buffer(*(T[n][e] for n in ('x', 'y', 'z', 'yaw', 'wd', 'sc')), o)))
+    return out
