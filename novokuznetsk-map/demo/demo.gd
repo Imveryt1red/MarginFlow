@@ -9,11 +9,28 @@ extends Node3D
 @onready var env: Environment = $World.environment
 
 const HOURS: Array[float] = [13.0, 18.6, 21.0, 0.5, 7.2]
-const HELP := "WASD / стрелки - ехать    Пробел - ручник    R - поставить на колёса    C - вид    1-9 - места на карте\nT - время суток    G - дождь    L - светофоры: обычный режим / жёлтый мигающий    M - карта    F - свободная камера    F1 - подсказка"
+const HELP := """WASD, стрелки — ехать
+Пробел — ручник
+R — поставить на колёса
+C — вид камеры
+1–9 — места на карте
+M — карта района
+T — время суток
+G — дождь
+L — светофоры: обычный режим / жёлтый мигающий
+F — свободная камера
+P — графика: полная / средняя / быстрая
+F11 — во весь экран
+F1 — убрать подсказку
+Esc — выход"""
+const CREDITS := "Карта: © участники OpenStreetMap (ODbL), Copernicus DEM, ESA WorldCover, Meta и WRI. Подробнее в файле ATTRIBUTION"
+const QUALITY: Array[String] = ["полная", "средняя", "быстрая"]
+const EXIT := "Ещё раз Esc — выход"
 
 var hour := 13.0
 var view := 0
 var fly := false
+var quality := 0
 var _yaw := 0.0
 var _pitch := -0.22
 var _mouse := 0.0
@@ -73,6 +90,34 @@ func set_hour(h: float) -> void:
 	$Car/HeadR.visible = map.night > 0.3
 
 
+## Графика: 0 - полная, 1 - средняя, 2 - быстрая, для слабых видеокарт.
+func set_quality(q: int) -> void:
+	quality = q
+	map.detail = [1.0, 0.7, 0.45][q]
+	map.load_radius = [620.0, 500.0, 380.0][q]
+	map.lamp_lights = [18, 8, 0][q]
+	sun.shadow_enabled = q < 2
+	sun.directional_shadow_max_distance = [260.0, 130.0, 130.0][q]
+	RenderingServer.directional_shadow_atlas_set_size([4096, 2048, 2048][q], true)
+	env.glow_enabled = q < 2
+	get_viewport().msaa_3d = Viewport.MSAA_2X if q == 0 else Viewport.MSAA_DISABLED
+	get_viewport().scaling_3d_scale = 0.7 if q == 2 else 1.0
+	_say("Графика: " + QUALITY[q])
+
+
+func set_fly(on: bool) -> void:
+	fly = on
+	map.viewer = null if fly else car
+	map.add_focus(car)
+	car.controls = not fly
+	car.throttle = 0.0
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if fly else Input.MOUSE_MODE_VISIBLE
+	if fly:
+		_yaw = cam.global_rotation.y
+		_pitch = cam.global_rotation.x
+	else: _yaw = 0.0
+
+
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and (e.button_mask & MOUSE_BUTTON_MASK_RIGHT or fly):
 		_yaw -= e.relative.x * 0.005
@@ -86,22 +131,24 @@ func _unhandled_input(e: InputEvent) -> void:
 		KEY_C: view = (view + 1) % 3
 		KEY_T: set_hour(HOURS[(HOURS.find(HOURS.reduce(func(m, h): return h if absf(h - hour) < absf(m - hour) else m)) + 1) % HOURS.size()])
 		KEY_G: map.wetness = 0.0 if map.wetness > 0.5 else 1.0
-		KEY_M: _hud.big.visible = not _hud.big.visible
-		KEY_F1: _hud.help.visible = not _hud.help.visible
+		KEY_M:
+			_hud.big.visible = not _hud.big.visible
+			_hud.names.visible = _hud.big.visible
+		KEY_F1:
+			_hud.help.visible = not _hud.help.visible
+			_hud.credits.visible = _hud.help.visible
 		KEY_L:
 			var blink: bool = lights.state(0, "A") == lights.State.YELLOW_BLINK
 			lights.set_mode(lights.Mode.AUTO if blink else lights.Mode.YELLOW_BLINK)
-		KEY_F:
-			fly = not fly
-			map.viewer = null if fly else car
-			map.add_focus(car)
-			car.controls = not fly
-			car.throttle = 0.0
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if fly else Input.MOUSE_MODE_VISIBLE
-			if fly:
-				_yaw = cam.global_rotation.y
-				_pitch = cam.global_rotation.x
-			else: _yaw = 0.0
+		KEY_F: set_fly(not fly)
+		KEY_P: set_quality((quality + 1) % QUALITY.size())
+		KEY_F11:
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		KEY_ESCAPE:
+			if fly: set_fly(false)
+			elif _note == EXIT and _note_time > 0.0: get_tree().quit()
+			else: _say(EXIT)
 
 
 func _process(delta: float) -> void:
@@ -157,10 +204,19 @@ func _label(parent: Control, size: int, preset: int, pos: Vector2, align := HORI
 	l.horizontal_alignment = align
 	parent.add_child(l)
 	l.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE, 0)
-	l.grow_horizontal = Control.GROW_DIRECTION_BOTH if align == HORIZONTAL_ALIGNMENT_CENTER else Control.GROW_DIRECTION_END
+	l.grow_horizontal = {HORIZONTAL_ALIGNMENT_CENTER: Control.GROW_DIRECTION_BOTH, HORIZONTAL_ALIGNMENT_RIGHT: Control.GROW_DIRECTION_BEGIN}.get(align, Control.GROW_DIRECTION_END)
 	l.grow_vertical = Control.GROW_DIRECTION_BEGIN if pos.y < 0 else Control.GROW_DIRECTION_END
 	l.position += pos
 	return l
+
+
+## Тёмная подложка, чтобы надпись читалась и на светлой стене.
+func _plate(l: Label, pad: int, alpha: float) -> void:
+	var b := StyleBoxFlat.new()
+	b.bg_color = Color(0.04, 0.05, 0.07, alpha)
+	b.set_corner_radius_all(5)
+	b.set_content_margin_all(pad)
+	l.add_theme_stylebox_override("normal", b)
 
 
 func _make_hud() -> void:
@@ -175,20 +231,41 @@ func _make_hud() -> void:
 	_hud.light = _label(root, 21, Control.PRESET_CENTER_TOP, Vector2(0, 18), HORIZONTAL_ALIGNMENT_CENTER)
 	_hud.note = _label(root, 26, Control.PRESET_CENTER_TOP, Vector2(0, 56), HORIZONTAL_ALIGNMENT_CENTER)
 	_hud.help = _label(root, 15, Control.PRESET_TOP_LEFT, Vector2(16, 12))
+	_plate(_hud.help, 10, 0.5)
 	_hud.help.text = HELP
+	_hud.credits = _label(root, 13, Control.PRESET_CENTER_BOTTOM, Vector2(0, -10), HORIZONTAL_ALIGNMENT_CENTER)
+	_hud.credits.text = CREDITS
+	_hud.fps = _label(root, 15, Control.PRESET_TOP_RIGHT, Vector2(-16, 12), HORIZONTAL_ALIGNMENT_RIGHT)
 	_hud.mini = _make_map(root, Vector2(210, 210), 900.0)
 	_hud.mini.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
 	_hud.big = _make_map(root, Vector2(620, 620), 12000.0)
 	_hud.big.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	_hud.big.visible = false
+	_hud.names = _label(root, 17, Control.PRESET_CENTER, Vector2(322, 0))
+	_hud.names.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_hud.names.visible = false
+	_plate(_hud.names, 12, 0.6)
+	_hud.names.text = "\n".join(range(_places.size()).map(func(i): return "%d — %s" % [i + 1, _places[i].name]))
+	var taken: Array[Rect2] = []
 	for i in _places.size():
 		var p := _on_map(_places[i].transform.origin, Vector3.ZERO, 12000.0, 620.0)
+		var dot := ColorRect.new()
+		dot.color = Color(1, 0.86, 0.2)
+		dot.size = Vector2(5, 5)
+		dot.position = p - dot.size * 0.5
+		_hud.big.add_child(dot)
+		var r := Rect2(p, Vector2(19, 21))
+		for o: Vector2 in [Vector2(5, -10), Vector2(-24, -10), Vector2(-9, -26), Vector2(-9, 5), Vector2(27, -10), Vector2(-46, -10)]:      # соседние номера не должны закрывать друг друга
+			r.position = p + o
+			if not taken.any(func(t): return t.intersects(r)): break
+		taken.append(r)
 		var l := Label.new()
-		l.text = "%d %s" % [i + 1, _places[i].name]
-		l.add_theme_font_size_override("font_size", 12)
-		l.add_theme_constant_override("outline_size", 4)
-		l.add_theme_color_override("font_outline_color", Color.BLACK)
-		l.position = p + Vector2(4, -9)
+		l.text = str(i + 1)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 15)
+		_plate(l, 0, 0.8)
+		l.position = r.position
+		l.custom_minimum_size = r.size
 		_hud.big.add_child(l)
 
 
@@ -197,6 +274,9 @@ func _make_map(root: Control, size: Vector2, span: float) -> Control:
 	c.custom_minimum_size = size
 	c.size = size
 	c.clip_contents = true
+	var water := StyleBoxFlat.new()              # вода в этой текстуре прозрачная, её цвет даёт подложка
+	water.bg_color = Color(0.33, 0.50, 0.62)
+	c.add_theme_stylebox_override("panel", water)
 	root.add_child(c)
 	var t := TextureRect.new()
 	t.texture = load("res://novokuznetsk/textures/far.webp")
@@ -224,6 +304,7 @@ func _update_hud() -> void:
 	var g: Dictionary = lights.signal_for(car.global_position, -car.global_transform.basis.z)
 	_hud.light.text = ("Светофор %d м: %s, ещё %d с" % [roundi(g.distance), g.state_name, ceili(g.time_left)] if is_finite(g.time_left) else "Светофор: " + g.state_name) if g else ""
 	_hud.note.text = _note if _note_time > 0.0 else ""
+	_hud.fps.text = "Кадров/с: %d\nГрафика: %s" % [Engine.get_frames_per_second(), QUALITY[quality]]
 	for m: Control in [_hud.mini, _hud.big]:
 		var span: float = m.get_meta("span")
 		var c: Vector3 = car.global_position if m == _hud.mini else Vector3.ZERO
