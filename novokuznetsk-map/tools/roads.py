@@ -52,7 +52,7 @@ def ground(c, r, tin):
         v, i = np.unique(T[m], return_inverse=True); i = i.reshape(-1, 3); z = r['z'][v] + tin.offs(k)[v]; col = np.zeros((len(v), 4)); col[:, 3] = k; p = xy[v]
         if k == GROUND: col[:, 0] = tt['bare'][v] * 255; col[:, 1] = np.clip(tt['forest'][v] * 1.15 - .1, 0, 1) * near[v] * 255; col[:, 2] = bright[v] * 255
         else:
-            d = dist_to(p, L['poly'][k]); col[:, 0] = np.clip(d / 2.55, 0, 1) * 255; col[:, 2] = bright[v] * 255
+            d = dist_to(p, L['firm'] if k in (GRAVEL, DIRT, PATH, SAND) else L['poly'][k]); col[:, 0] = np.clip(d / 2.55, 0, 1) * 255      # soft surfaces fade into the grass, not into the asphalt; col[:, 2] = bright[v] * 255
             if k == ASPH and L['roads']:
                 rd = [w for w in L['roads'] if w.surface == 'asphalt']
                 if rd: t = STRtree([w.line for w in rd]); a = t.nearest(shapely.points(p)); wear = np.array([{'primary': 40, 'secondary': 55, 'tertiary': 95, 'residential': 150, 'living_street': 200, 'service': 190}.get(w.cls, 150) for w in rd]); col[:, 1] = wear[a]
@@ -104,12 +104,18 @@ def quad_on(mk, c, tin, b, pts, col=WHITE, wear=0):
     mk.add(np.c_[pts, tin.at(pts, c) + LIFT], (0, 0, 1), (*col, wear), uv=pts - np.floor(pts[0]), idx=None if len(pts) == 4 else [[0, 1, 2]])
 
 
+def stop_at(ln, a):
+    """stop line of an approach on its street: chainage, +1 if the traffic follows the line and -1 if it comes against it, offset to the left of the heading"""
+    m = np.asarray(a['stop'], float); st = ln.project(Point(m)); q = lambda t: shapely.get_coordinates(ln.interpolate(min(max(t, 0), ln.length)))[0]; h = np.array([np.cos(a['heading']), np.sin(a['heading'])]); v = q(st + 1) - q(st - 1); d = m - q(st)
+    return st, 1 if v @ h > 0 else -1, float(d @ [-h[1], h[0]])
+
+
 def markings(c, r, tin):
     mk = Mesh(); b = r['b'].bounds; q = r['b'].buffer(12); L = r['L']; roads = [w for w in L['roads'] if w.surface == 'asphalt']
     main = [w for w in c.lW.near(q) if w.kind == 'road' and w.surface == 'asphalt' and not w.bridge and (w.cls in ('primary', 'secondary', 'tertiary') and w.width >= 6.4)]
     lights = [(np.array([J['x'], J['y']]), J) for J in c.lights if q.buffer(70).contains(Point(J['x'], J['y']))]; nodes = {j[0]: j for j in c.lJ.near(q.buffer(60))}
     for w in main:
-        ln = w.line; T = ln.length; breaks = []                     # chainages where cross streets interrupt the lines
+        ln = w.line; T = ln.length; breaks = []; solid = []         # chainages where cross streets interrupt the lines; stretches before the lights with solid lines of their own
         for k, n in enumerate(w.nodes):
             j = nodes.get(n)
             if not j: continue
@@ -118,25 +124,31 @@ def markings(c, r, tin):
         for C, J in lights:
             s = ln.project(Point(C)); d = ln.distance(Point(C))
             if d < 22 and any(a['way'] == w.id for a in J['approaches']) or d < 14: breaks.append((s, 15))
+            for a in J['approaches']:
+                if a['way'] == w.id: st, sg, _ = stop_at(ln, a); solid.append((st - sg * 10.5, -sg))      # the approach lanes lie on the right of their heading
         for x in L['cross']:
             if ln.distance(Point(x['p'])) < 5: breaks.append((ln.project(Point(x['p'])), 3.4))
-        def free(a, e, off, wd, col=WHITE, dash=None, wear=0):
-            seg = [(a, e)]
-            for s, h in breaks: seg = [q for x, y in seg for q in ((x, min(y, s - h)), (max(x, s + h), y)) if q[1] - q[0] > .3]
+        def free(a, e, off, wd, col=WHITE, dash=None, wear=0, on=None):      # on: a line of its own with the chainages of its points
+            seg = [(a, e)]; line, m = (ln, None) if on is None else (on[0], np.r_[0, np.cumsum(np.hypot(*np.diff(shapely.get_coordinates(on[0]), axis=0).T))])
+            put = lambda x, y: strip(mk, c, tin, b, line, *((x, y) if on is None else np.interp((x, y), on[1], m)), off, wd, col, wear)
+            for s, h in breaks + [(k, 10.8) for k, sd in solid if on is None and (abs(off) < .3 or off * sd > 0) and wd > .1]: seg = [q for x, y in seg for q in ((x, min(y, s - h)), (max(x, s + h), y)) if q[1] - q[0] > .3]
             for x, y in seg:
-                if dash is None: strip(mk, c, tin, b, ln, x, y, off, wd, col, wear)
+                if dash is None: put(x, y)
                 else:
                     t = np.ceil(x / sum(dash)) * sum(dash)
-                    while t < y: strip(mk, c, tin, b, ln, t, min(t + dash[0], y), off, wd, col, wear); t += sum(dash)
+                    while t < y: put(t, min(t + dash[0], y)); t += sum(dash)
         town = c.urban.distance(ln.interpolate(T / 2)) < 60; W = w.width; dash = (2.0, 6.0) if town else (3.0, 9.0)
         if w.oneway:
-            tw = [o for o in c.lW.near(ln.interpolate(T / 2).buffer(12)) if o.id != w.id and o.kind == 'road' and (o.name or '').replace('Улица ', '').replace(' улица', '').strip() == (w.name or '').replace('Улица ', '').replace(' улица', '').strip() and o.oneway]
-            m = ln.interpolate(T / 2); d = ln.project(m); v = shapely.get_coordinates(ln.interpolate(min(d + 1, T)))[0] - shapely.get_coordinates(ln.interpolate(max(d - 1, 0)))[0]; v /= np.hypot(*v) + 1e-9; pair = None
-            for o in tw:
-                k = shapely.get_coordinates(o.line.interpolate(o.line.project(m)))[0] - [m.x, m.y]; s = float(-v[1] * k[0] + v[0] * k[1])
-                if 1 < s < (W + o.width) / 2 + .3: pair = s
-            if pair: free(0, T, pair / 2, .15) if w.rank >= 5 and town else free(0, T, pair / 2, .13, dash=dash)
-            elif W >= 7.4: free(0, T, 0, .13, dash=dash)
+            tw = [o for o in c.lW.near(ln.buffer(12)) if o.id != w.id and o.kind == 'road' and (o.name or '').replace('Улица ', '').replace(' улица', '').strip() == (w.name or '').replace('Улица ', '').replace(' улица', '').strip() and o.oneway]
+            k = max(2, int(T / 8) + 1); t = np.linspace(0, T, k); xy = lambda u: shapely.get_coordinates(shapely.line_interpolate_point(ln, np.clip(u, 0, T))); P = xy(t); V = xy(t + 1) - xy(t - 1); V /= np.hypot(*V.T)[:, None] + 1e-9; N = np.c_[-V[:, 1], V[:, 0]]; gap = np.full(k, np.nan); first = np.zeros(k, bool)
+            for o in tw:                                      # the opposite carriageway on the left without a strip of lawn between them: one centre line for both, halfway
+                D = shapely.get_coordinates(shapely.line_interpolate_point(o.line, shapely.line_locate_point(o.line, shapely.points(P)))) - P; g = (D * N).sum(1); ok = (g > 1) & (g < (W + o.width) / 2 + .3) & (np.abs((D * V).sum(1)) < 2) & ~(gap < g); gap[ok] = g[ok]; first[ok] = w.id < o.id
+            own = np.isfinite(gap)
+            for a, e in zip(*[np.flatnonzero(np.diff(np.r_[0, own, 0]) == x) for x in (1, -1)]):
+                if first[a:e].mean() < .5 or e - a < 3: continue
+                u = np.convolve(np.pad(gap[a:e], 2, mode='edge'), np.ones(5) / 5, 'valid') / 2; mid = LineString(P[a:e] + N[a:e] * u[:, None]); free(t[a], t[e - 1], 0, *((.15, WHITE) if w.rank >= 5 and town else (.13, WHITE, dash)), on=(mid, t[a:e]))
+            if W >= 7.4:
+                for a, e in zip(*[np.flatnonzero(np.diff(np.r_[0, ~own, 0]) == x) for x in (1, -1)]): free(t[a], t[e - 1], 0, .13, dash=dash)
         elif W >= 12.6: free(0, T, .13, .12); free(0, T, -.13, .12); free(0, T, W / 4, .12, dash=dash); free(0, T, -W / 4, .12, dash=dash)
         else: free(0, T, 0, .13, dash=dash)
         if not town and w.cls in ('primary', 'secondary'):
@@ -147,8 +159,10 @@ def markings(c, r, tin):
     for C, J in lights:
         for a in J['approaches']:
             h = np.array([np.cos(a['heading']), np.sin(a['heading'])]); n = np.array([-h[1], h[0]]); m = np.asarray(a['stop']); e = a['width'] / 2 - .15; quad_on(mk, c, tin, b, [m - n * e - h * .2, m + n * e - h * .2, m + n * e + h * .2, m - n * e + h * .2])
-            two = not next((w.oneway for w in L['roads'] if w.id == a['way']), True); lines = ([a['width'] / 2 + .15] if two else []) + ([0] if a['width'] > 5.4 else [])
-            for s in lines: strip(mk, c, tin, b, LineString([m - h * 21, m - h * .6]), 0, 20.4, s, .12)
+            w = next((w for w in L['roads'] if w.id == a['way']), None)
+            if w is None: continue
+            st, sg, l0 = stop_at(w.line, a); lines = ([a['width'] / 2 + .15] if not w.oneway else []) + ([0] if a['width'] > 5.4 else [])
+            for s in lines: strip(mk, c, tin, b, w.line, *((max(st - 21, 0), st - .6) if sg > 0 else (st + .6, min(st + 21, w.line.length))), sg * (l0 + s), .12)      # solid lines before the stop line follow the street
     # give-way teeth where a paved side street meets a main one
     for n, p, wd, ws in c.lJ.near(q):
         if any(np.hypot(*(p - C)) < 45 for C, J in lights): continue

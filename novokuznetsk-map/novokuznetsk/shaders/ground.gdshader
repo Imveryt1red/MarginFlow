@@ -82,6 +82,7 @@ void fragment() {
 		float soft = (kind == 1 || kind == 2 || kind == 6 || kind == 10) ? 1.0 - smoothstep(0.02, 0.30, COLOR.r + (fine - 0.5) * 0.30) : 0.0;
 		fetch(srgb, LAYER[kind], uv, dx * t, dy * t, 1.0 - soft, a, n);
 		if (kind == 1 || kind == 2 || kind == 3 || kind == 6 || kind == 10) { gloss = 0.12; }
+		if (kind == 2 || kind == 6) { a.rgb = mix(vec3(dot(a.rgb, vec3(0.3, 0.6, 0.1))), a.rgb, 0.55) * vec3(1.10, 1.08, 1.06); }      // суглинок серо-бурый, а не рыжий
 		a.rgb *= 0.84 + 0.32 * macro;
 		lawn(srgb, p, dx, dy, soft, macro, a, n);
 		if (kind == 4) { a.rgb *= 0.86; }

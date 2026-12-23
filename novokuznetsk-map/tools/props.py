@@ -1,6 +1,7 @@
 """Things standing along the streets and in the yards: lamps, poles, wires, signs, stops, fences, parked cars, trees."""
 import random
 from scipy import ndimage as ni
+from scipy.spatial import cKDTree
 from roads import *
 from houses import SIGN, sign
 from models import SPECIES
@@ -46,9 +47,20 @@ def gates(s, m):
     return p[k].astype(float), (d / (np.hypot(*d.T)[:, None] + 1e-9)).astype(float)
 
 
+def corners(s):
+    """wedges between the carriageways that meet at a junction, where cars cut the turn: no poles and trees here"""
+    if not hasattr(s, '_corner'):
+        L = []
+        for n, p, wd, ws in s.c.lJ.near(box(*s.b).buffer(70)):
+            p = Point(p); near = p.buffer(34); R = unary_union([w.line.intersection(near).buffer(w.width / 2) for w in ws]); g = R.buffer(9, quad_segs=5).buffer(-9, quad_segs=5).difference(R).buffer(-.1).buffer(1.)
+            if not g.is_empty: L.append(g.intersection(p.buffer(14 + wd / 2)))
+        s._corner = unary_union(L) if L else Polygon(); shapely.prepare(s._corner)
+    return s._corner
+
+
 def street_poles(s):
     """lamp posts along lit streets, timber poles with wires along the private ones"""
-    c = s.c; q = box(*s.b).buffer(60); gt = gates(s, 60)[0]
+    c = s.c; A = unary_union([s.r['L']['poly'][k] for k in (ASPH, GRAVEL)]); shapely.prepare(A); q = box(*s.b).buffer(60); gt = np.concatenate([gates(s, 60)[0], np.array([(x + nx * d, y + ny * d) for x, y, nx, ny, d, o in walkways(c) if q.contains(Point(x, y))]).reshape(-1, 2)])      # yard gates and the walkways of the entrances
     for w in c.lW.near(q):
         if w.kind != 'road' or w.bridge or w.tunnel or w.line.length < 24 or w.surface == 'dirt' and w.cls in ('track',): continue
         T = w.line.length; urb = c.urban.contains(w.line.interpolate(T / 2)); lit = w.surface == 'asphalt' and ((w.rank >= 4 and (urb or len(c.lB.near(w.line.interpolate(T / 2), 90)) > 1)) or urb and w.cls in ('residential', 'unclassified', 'service', 'living_street') and T > 40); priv = not lit and not urb and w.cls in ('residential', 'unclassified', 'living_street') and len(c.lB.near(w.line.interpolate(T / 2), 60)) > 1
@@ -57,10 +69,10 @@ def street_poles(s):
         for i in range(n):
             t = (i + .5) * T / n; p = np.array(w.line.interpolate(t).coords[0]); v = np.array(w.line.interpolate(min(t + 1, T)).coords[0]) - np.array(w.line.interpolate(max(t - 1, 0)).coords[0]); v /= np.hypot(*v) + 1e-9; nn = np.array([v[1], -v[0]]) * side; g = p + nn * off; ok = None
             if not (s.b[0] - 45 < g[0] < s.b[2] + 45 and s.b[1] - 45 < g[1] < s.b[3] + 45): prev = None; continue
-            for a_, e in ((a_, e) for a_ in (0, 3, -3, 5.5, -5.5) for e in (0, .6, 1.4, 2.4)):                   # aside along the road if a gate is behind
+            for a_, e in ((a_, e) for a_ in (0, 3, -3, 5.5, -5.5, 8, -8) for e in (0, .6, 1.4, 2.4)):                   # aside along the road if a gate or an entrance is behind
                 h = g + nn * e + v * a_
                 if len(gt) and ((np.abs((gt - h) @ v) < 2.3) & (np.abs((gt - h) @ nn) < 6)).any(): continue
-                if any(o.kind in ('road', 'rail', 'tram') and not o.bridge and o.line.distance(Point(h)) < (o.width / 2 if o.kind == 'road' else 1.6) + (.35 if o.id != w.id else .2) for o in c.lW.near(Point(h), 14)) or c.lB.near(Point(h), .8) or c.parking.near(Point(h)): continue
+                if shapely.contains_xy(corners(s), *h) or shapely.contains_xy(A, *h) or any(o.kind in ('road', 'rail', 'tram') and not o.bridge and o.line.distance(Point(h)) < (o.width / 2 if o.kind == 'road' else 1.6) + (.35 if o.id != w.id else .2) for o in c.lW.near(Point(h), 14)) or c.lB.near(Point(h), .8) or c.parking.near(Point(h)): continue
                 ok = h; break
             if ok is None: prev = None; continue
             z = float(c.z(*ok)) + (.15 if w.kerb else 0.); name = 'lamp' if lit else 'woodpole'
@@ -89,7 +101,7 @@ def tram(s):
             far = other[0].line.distance(Point(p)) if other else 0                                        # outside of the track, else beyond the other one
             for off in (3.3, 2.6, 2.2, 1.95, 4.2, 5.2, -far - 2.2, -far - 2.8, -far - 1.95, -far - 3.6):
                 h = p + nr * sd * off
-                if not c.lB.near(Point(h), .5) and not any(o.kind in ('road', 'tram', 'rail') and o.line.distance(Point(h)) < (o.width / 2 + .3 if o.kind == 'road' else 1.85) for o in c.lW.near(Point(h), 10)): break
+                if s.label([h])[0] not in (ASPH, GRAVEL, KERB) and not c.lB.near(Point(h), .5) and not any(o.kind in ('road', 'tram', 'rail') and o.line.distance(Point(h)) < (o.width / 2 + .3 if o.kind == 'road' else 1.85) for o in c.lW.near(Point(h), 10)): break
             else: continue
             zh = float(c.z(*h)); dr = -nr * np.sign((h - p) @ nr); s.put('trampole', *h, d=dr, z=zh); s.posts.append((*h, zh, .13, 8.)); s.wire.tube([(*h, zh + 6.3), (*(p), H(t0) + 5.75)], .01, (52, 46, 40, 10), 3)
 
@@ -156,6 +168,14 @@ def signs(s):
     c = s.c; q = box(*s.b).buffer(25); L = s.r['L']
     def right(w, t, sg, off=1.0): p = np.array(w.line.interpolate(float(np.clip(t, 0, w.line.length))).coords[0]); v = np.array(w.line.interpolate(float(np.clip(t + 1, 0, w.line.length))).coords[0]) - np.array(w.line.interpolate(float(np.clip(t - 1, 0, w.line.length))).coords[0]); v = v / (np.hypot(*v) + 1e-9) * sg; return p + np.array([v[1], -v[0]]) * (w.width / 2 + off), v
     def ok(p): return not any(o.kind in ('road', 'tram', 'rail') and not o.bridge and o.line.distance(Point(p)) < (o.width / 2 if o.kind == 'road' else 1.5) + .25 for o in c.lW.near(Point(p), 9)) and not c.lB.near(Point(p), .4)
+    def stand(w, t, sg, off=1.0):
+        """a spot for a sign beside the carriageway, never on asphalt or gravel: further off the edge or a little earlier if need be. The chunk that holds the first choice decides"""
+        if not s.inside(*right(w, t, sg, off)[0]): return None
+        for u in (t, t - sg * 3, t - sg * 6, t - sg * 10):
+            if not 0 < u < w.line.length: continue
+            for e in (0, .5, 1.1, 1.8, 2.6):
+                h, v = right(w, u, sg, off + e)
+                if s.inside(*h) and ok(h) and s.label([h])[0] not in (ASPH, GRAVEL, KERB): return h, v
     for x in L['cross']:                                                   # crossing signs on both approaches
         if x.get('signal'): continue
         for sg in (1, -1):
@@ -170,15 +190,15 @@ def signs(s):
             if o.rank >= top.rank or o.cls not in ('residential', 'tertiary', 'unclassified', 'secondary') or o.width < 4.5: continue
             for end in ([-1] if o.nodes[-1] == n else []) + ([1] if o.nodes[0] == n else []):
                 if o.oneway and end == 1 or o.line.length < 22: continue
-                t = top.width / 2 + 5; h, v = right(o, o.line.length - t if end < 0 else t, 1 if end < 0 else -1); side = 1
-                if ok(h) and s.inside(*h): s.put('sign_yield', *h, d=v)
+                t = top.width / 2 + 5; f = stand(o, o.line.length - t if end < 0 else t, 1 if end < 0 else -1); side = 1
+                if f: s.put('sign_yield', *f[0], d=f[1])
         if side and top.surface == 'asphalt':
             for w in {top.id: top}.values():
                 k = w.line.project(Point(p))
                 for sg in (1, -1) if not w.oneway else (1,):
                     if 24 < k - sg * 22 < w.line.length - 2 or (sg < 0 and k + 22 < w.line.length):
-                        h, v = right(w, k - sg * 22, sg)
-                        if ok(h) and s.inside(*h): s.put('sign_main', *h, d=v)
+                        f = stand(w, k - sg * 22, sg)
+                        if f: s.put('sign_main', *f[0], d=f[1])
     for i, x, y, t in c.P[('railway', 'level_crossing')]:                  # level crossings
         if not q.buffer(30).contains(Point(x, y)): continue
         for w in c.lW.near(Point(x, y), 1.0):
@@ -187,21 +207,25 @@ def signs(s):
             for sg in (1, -1):
                 far = max([w.line.project(w.line.intersection(o.line)) * 0 + abs(w.line.project(o.line.interpolate(o.line.project(Point(x, y)))) - k) for o in rl] or [0]); t0 = k - sg * (6.5 + min(far, 9))
                 if not 0 < t0 < w.line.length: continue
-                h, v = right(w, t0, sg, .9)
-                if s.inside(*h): s.put('sign_andreas', *h, d=v); w.rank >= 4 and s.put('barrier', *(h + np.array([v[1], -v[0]]) * .4), d=v)
-                h, v = right(w, k - sg * 50, sg, .9)
-                if 0 < k - sg * 50 < w.line.length and s.inside(*h) and ok(h): s.put('sign_rail', *h, d=v)
+                f = stand(w, t0, sg, .9)
+                if f: h, v = f; s.put('sign_andreas', *h, d=v); w.rank >= 4 and s.put('barrier', *(h + np.array([v[1], -v[0]]) * .4), d=v)
+                f = stand(w, k - sg * 50, sg, .9) if 0 < k - sg * 50 < w.line.length else None
+                if f: s.put('sign_rail', *f[0], d=f[1])
     for p, t, i in c.school.near(q):
         if t.get('amenity') == 'hospital': continue
         for w in c.lW.near(p, 25):
             if w.kind == 'road' and w.rank >= 2 and w.surface == 'asphalt' and w.line.length > 60:
                 k = w.line.project(p.centroid)
                 for sg in (1, -1) if not w.oneway else (1,):
-                    h, v = right(w, k - sg * 45, sg)
-                    if ok(h) and s.inside(*h): s.put('sign_children', *h, d=v)
+                    f = stand(w, k - sg * 45, sg)
+                    if f: s.put('sign_children', *f[0], d=f[1])
                 break
     for p, t, i in c.parking.near(q):
-        if p.area > 250: h = np.array(p.exterior.interpolate(.5).coords[0]); (s.inside(*h) and ok(h)) and s.put('sign_parking', *h, d=(0, 1))
+        if p.area < 250 or not s.inside(*p.exterior.interpolate(.5).coords[0]): continue
+        T = p.exterior.length                                              # beside the lot, facing away from it
+        for t in np.r_[.5, np.linspace(.5, T + .5, 24) % T]:
+            a, b = (np.array(p.exterior.interpolate(float(k % T)).coords[0]) for k in (t - .3, t + .3)); n = np.array([b[1] - a[1], a[0] - b[0]]) / (np.hypot(*(b - a)) + 1e-9); m = (a + b) / 2; n = -n if p.contains(Point(m + n * .3)) else n; h = m + n * .8
+            if s.inside(*h) and ok(h) and s.label([h])[0] not in (ASPH, GRAVEL, KERB) and not p.contains(Point(h)): s.put('sign_parking', *h, d=-n); break
 
 
 def yards(s):
@@ -292,7 +316,8 @@ def trees(s):
     W = [w for w in c.lW.near(box(*s.b).buffer(270)) if w.kind != 'foot']; dr = dist_to(np.c_[x, y], unary_union([w.line for w in W])) if W else np.full(len(x), 999.)
     # woods far from any road and the inside of a wood are thinned out, with wider crowns
     keep = np.interp(dr, (30, 60, 130, 260), (1., .55, .24, .12)) * np.where(dr < 30, 1., np.interp(dp, (9, 16, 30), (1., .7, .45))); ok = rs.random(len(x)) < keep
-    lab = s.label(np.c_[x, y]); ok &= ~np.isin(lab, (ASPH, GRAVEL, DIRT, BALLAST, KERB, WALK, PLAZA, CONCRETE, PITCH, PATH)) & (dr >= 2.)
+    lab = s.label(np.c_[x, y]); ok &= ~np.isin(lab, (ASPH, GRAVEL, DIRT, BALLAST, KERB, WALK, PLAZA, CONCRETE, PITCH, PATH)) & (dr >= 2.) & ~shapely.contains_xy(corners(s), x, y)
+    if s.posts: ok &= cKDTree(np.array([q[:2] for q in s.posts], float)).query(np.c_[x, y])[0] > 1.6                      # not into a pole or a sign
     for u in ([o['poly'].buffer(1.3) for o in c.lB.near(box(*s.b))], [w.line.buffer(w.width / 2 + .9 if w.kind == 'road' else 3.) for w in W if w.line.distance(box(*s.b)) < 12]):
         if u: u = unary_union(u); shapely.prepare(u); ok &= ~shapely.contains_xy(u, x, y)
     # not through parked cars, shelters, sheds, greenhouses and vegetable beds

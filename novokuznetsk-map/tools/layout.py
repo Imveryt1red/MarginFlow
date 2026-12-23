@@ -37,6 +37,11 @@ def tidy(g, amin=.25, w=.045):
     return MultiPolygon(ps) if ps else EMPTY
 
 
+def closed(g, w=.2):
+    """the same area without the hairline gaps between neighbouring surfaces"""
+    return areal(g.buffer(w, join_style='mitre').buffer(-w, join_style='mitre'))
+
+
 def layers(c, q):
     """raw polygons of every surface inside q (chunk box grown by M)"""
     W = c.lW.near(q); L = {}; roads = [w for w in W if w.kind == 'road' and not w.bridge and w.tags.get('layer', '0')[:1] != '-']
@@ -79,6 +84,9 @@ def layers(c, q):
             d = Point(x, y).distance(hit); E.append(LineString([(x, y), (x + nx * (d + .3), y + ny * (d + .3))]).buffer(1.2 if o['kind'] == 'flats' else 1.8, cap_style='flat'))
     S = U([band, F] + E + ([cut(U(X), U([sub(U(outer), hard).buffer(3), F.buffer(2)]))] if X else []))
     S = sub(S, U([hard, ring, BU])); S = tidy(S, .8, .12)
+    if not S.is_empty:                                         # scraps of lawn shut in between the pavements and the kerb are paved over
+        z = S.buffer(4, quad_segs=2); rest = sub(z, U([hard, ring, S, BU, track])); add = [p for p in getattr(rest, 'geoms', [rest]) if p.area < 10 and p.distance(z.boundary) > .02]
+        if add: S = tidy(sub(U([S] + add), U([hard, ring, BU])), .8)
     rail = [w for w in W if w.kind == 'rail' and not w.bridge]; tram = [w for w in W if w.kind == 'tram']
     T = U([buf(w, 2.4) for w in rail] + [buf(w, 1.75) for w in tram]); T = T.buffer(1.1, quad_segs=2).buffer(-1.1, quad_segs=2) if not T.is_empty else T; T = tidy(sub(T, U([hard, ring, S])), 1)
     top = U([hard, ring, S, T]); plaza = tidy(sub(U([p.intersection(q) for p, t, i in c.plaza.near(q) if t['highway'] != 'service'] + [p.intersection(q) for p, t, i in c.platform.near(q)] + [o['poly'].buffer(YARD[o['id']], quad_segs=3).intersection(q) for o in c.lB.near(q.buffer(10)) if o['id'] in YARD]), top)); top = U([top, plaza])
@@ -87,7 +95,7 @@ def layers(c, q):
     BL = tidy(sub(sub(U(big).buffer(.95, join_style='mitre', mitre_limit=2), U(big)), top), .3) if big else EMPTY; top = U([top, BL])
     pitch = tidy(sub(U([p.intersection(q) for p, t, i in c.pitch.near(q)]), U([top, BU])), 4); top = U([top, pitch]); play = tidy(sub(U([p.intersection(q) for p, t, i in c.play.near(q) if p.area < 3000]), U([top, BU])), 4)
     L['poly'] = {ASPH: A, GRAVEL: Gv, DIRT: D, KERB: tidy(ring, .02, .02), WALK: S, BALLAST: T, PLAZA: plaza, PATH: P, CONCRETE: BL, PITCH: pitch, SAND: play}
-    L['kerbed'] = K; L['soft'] = U([Gv, D, sub(A, urban.buffer(.5)) if not urban.is_empty else A]); L['roads'] = roads; L['rail'] = rail; L['tram'] = tram; L['hard'] = hard; L['BU'] = BU; L['urban'] = urban
+    L['kerbed'] = K; L['soft'] = U([Gv, D, sub(A, urban.buffer(.5)) if not urban.is_empty else A]); L['roads'] = roads; L['path'] = [w for w in foot if w.surface == 'dirt']; L['rail'] = rail; L['tram'] = tram; L['hard'] = hard; L['BU'] = BU; L['urban'] = urban
     return L
 
 
@@ -163,10 +171,15 @@ def triangulate(c, cx, cy, L=None):
     """returns dict: xy (n,2), z, tris (m,3), label (m,), offset object and layers"""
     b = cbox(cx, cy); q = b.buffer(M, join_style='mitre'); L = L or layers(c, q); inb = {k: cut(p, b) for k, p in L['poly'].items()}
     lines = [b.exterior] + [p.boundary for p in inb.values() if not p.is_empty]
-    R = L['poly']; unp = U([R[GRAVEL], R[DIRT]])
-    for w in L['roads']:                                      # the street axis keeps the crown and the soft edges of unpaved lanes
-        g = w.line.intersection(b).simplify(.05); dom = R[ASPH] if w.surface == 'asphalt' else unp
-        if not g.is_empty and not dom.is_empty: lines.append(g.intersection(dom.buffer(-.7)))
+    R = L['poly']; unp = U([R[GRAVEL], R[DIRT]]); L['firm'] = firm = closed(U([R[k] for k in range(12) if k in R and k != PITCH]))
+    mouth = lambda own, w: firm.buffer(-w).intersection(own.buffer(.3)); lane = mouth(unp, .7); trail = mouth(R[PATH], .3)
+    for w in L['roads']:                                      # the street axis keeps the crown and the soft edges of unpaved lanes, which run right up to the asphalt
+        g = w.line.intersection(b).simplify(.05); dom = R[ASPH].buffer(-.7) if w.surface == 'asphalt' else lane
+        if not g.is_empty and not dom.is_empty: lines.append(cut_lines(g, dom))
+    for w in L['path']:
+        g = w.line.intersection(b).simplify(.05)
+        if not g.is_empty and not trail.is_empty: lines.append(cut_lines(g, trail))
+    if not R[SAND].is_empty: lines.append(cut_lines(R[SAND].buffer(-1).boundary, b))
     for w in L['rail'] + L['tram']:
         g = w.line.intersection(b)
         if not g.is_empty and not R[BALLAST].is_empty: lines.append(g.intersection(R[BALLAST].buffer(-.6)))

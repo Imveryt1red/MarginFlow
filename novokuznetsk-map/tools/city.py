@@ -86,3 +86,18 @@ def cbox(cx, cy): return box(cx * CHUNK, -(cy + 1) * CHUNK, (cx + 1) * CHUNK, -c
 if __name__ == '__main__':
     import time; t = time.time(); c = City(); print('loaded in', round(time.time() - t, 1), 's'); print('chunks', len(chunks(c)), 'urban km2', round(c.urban.area / 1e6, 2), 'junctions', len(c.junc))
     print({k: len(v) for k, v in c.A.items()}); print({k: len(v) for k, v in c.P.items()}); print('decks', [(w.kind, w.cls, w.name, w.id, round(w.line.length)) for w in c.W if w.bridge])
+
+
+def walkways(c):
+    """entrances of everything but private houses that look at a street: door, outward normal, way to the carriageway, building"""
+    if not hasattr(c, '_walks'):
+        W = [w for w in c.W if w.kind == 'road' and not w.bridge and not w.tunnel]; R = [w.line.buffer(w.width / 2) for w in W]; T = STRtree(R); c._walks = []
+        for o in c.B:
+            if o['kind'] in ('house', 'cottage', 'shed', 'garage', 'garages', 'canopy'): continue
+            for x, y, nx, ny in o['doors']:
+                ray = LineString([(x, y), (x + nx * 45, y + ny * 45)]); d = min((Point(x, y).distance(ray.intersection(R[i])) for i in T.query(ray, predicate='intersects')), default=None)
+                if d is not None: c._walks.append((x, y, nx, ny, d, o))
+    return c._walks
+
+
+def corridor(w, half=1.7): x, y, nx, ny, d, o = w; return LineString([(x + nx * .4, y + ny * .4), (x + nx * d, y + ny * d)]).buffer(half, cap_style='flat')

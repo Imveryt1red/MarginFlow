@@ -63,6 +63,8 @@ def plots(c):
         d = {'rail': 6.5, 'tram': 3.5}.get(w.kind, w.width / 2 + (.5 if w.kind == 'foot' else 4.5 if w.rank >= 4 else 2.4)); block.append(w.line.buffer(d, cap_style='flat' if w.kind != 'road' else 'round', quad_segs=3))
     for o in c.B:
         if o['kind'] not in ('house', 'cottage', 'shed'): block.append(o['poly'].buffer(3.5, quad_segs=2))
+    for w in walkways(c):                                                 # the ground before a shop or a surgery belongs to nobody's garden
+        x, y, nx, ny, d, o = w; block.append(corridor(w) if o['kind'] == 'service' else unary_union([o['poly'], shapely.affinity.translate(o['poly'], nx * d, ny * d)]).convex_hull)
     for L in (c.parking, c.pitch, c.garages, c.cemetery, c.substation, c.plaza, c.school, c.industry): block += L.g
     block += [c.water['river'].buffer(4)] + [p.buffer(2.5) for p, z in c.water['ponds']] + [c.urban]
     roads = unary_union([b for b in block]); G = lim.difference(roads); hs = STRtree([o['poly'] for o in H]); G = [g for g in getattr(G, 'geoms', [G]) if g.area > 60 and len(hs.query(g, predicate='intersects'))]
@@ -103,7 +105,7 @@ def plots(c):
 
 def public_fences(c):
     """railings of schools, concrete walls of works, mapped fences"""
-    out = []; ways = unary_union([w.line.buffer(max(w.width / 2, 1.2) + 1.2) for w in c.W if not w.bridge]); bl = unary_union([o['poly'].buffer(.3) for o in c.B if not o.get('proc')])
+    out = []; ways = unary_union([w.line.buffer(max(w.width / 2, 1.2) + 1.2) for w in c.W if not w.bridge] + [corridor(w) for w in walkways(c)]); bl = unary_union([o['poly'].buffer(.3) for o in c.B if not o.get('proc')])
     def put(g, t, h, col):
         for l in lines(g.difference(ways).difference(bl)):
             if l.length > 2: out.extend([*a, *b, t, h, *col, -1, 0] for a, b in panels(l, 3.0))

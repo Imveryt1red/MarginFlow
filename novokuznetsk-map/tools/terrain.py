@@ -3,7 +3,7 @@
 Writes build/zfield.npy  (2 m grid: ground level at road surface height, metres above BASE_ALT)
        build/water.pkl   (water polygons with levels), build/wlevel.npy, build/ways.pkl (ways with solved profiles)
 """
-import time, sys
+import json, os, sys, time
 from scipy import ndimage as ni, sparse as sp
 from scipy.sparse.linalg import spsolve, cg
 from shapely.geometry import box
@@ -36,7 +36,10 @@ def water_polygons():
                 xs = np.linspace(b[0], b[2], 25); ys = np.linspace(b[1], b[3], 25); X, Y = np.meshgrid(xs, ys)
                 k = shapely.contains_xy(p, X.ravel(), Y.ravel()); v = wc[np.clip(((Y1 - Y.ravel()[k]) / 10).astype(int), 0, wc.shape[0] - 1), np.clip(((X.ravel()[k] - X0) / 10).astype(int), 0, wc.shape[1] - 1)]
                 if k.sum() and (v == 80).mean() > .55: out.append((p, True, t.get('name')))
+    own = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data/ponds.json')))      # outlines of our own where the map is far off
+    for q in own['ponds']: out.append((Polygon(np.c_[fwd(*np.array(q['lonlat']).T)]).buffer(0), False, q['name']))
     for i, (nd, t) in ways.items():
+        if i in own['instead_of']: continue
         if (t.get('natural') == 'water' or t.get('landuse') == 'reservoir') and i not in used and len(nd) > 3 and nd[0] == nd[-1]:
             p = Polygon(line(i).coords).buffer(0); out.append((p, t.get('water') == 'river', t.get('name')))
     river = unary_union([p for p, r, _ in out if r]).intersection(ext).buffer(0)
@@ -240,8 +243,8 @@ def main():
             a, b, c, e = max(r0 - PAD, 0), min(r0 + TS + PAD, NY), max(c0 - PAD, 0), min(c0 + TS + PAD, NX); ww = wet2[a:b, c:e]
             if not ww.any(): continue
             din = ni.distance_transform_edt(ww) * RES; dout, (ir, ic) = ni.distance_transform_edt(~ww, return_indices=True); dout *= RES; L = lvl[a:b, c:e][ir, ic]
-            v = out[a:b, c:e]; depth = np.minimum(din * .28, 3.5) + .25; bank = L + np.minimum(.25 + dout * .10, 1.2)
-            vv = np.where(ww, np.minimum(v, L - depth), np.where(dout < 40, np.maximum(v, bank), v))
+            v = out[a:b, c:e]; depth = np.minimum(din * .28, 3.5) + .25; bank = L + np.minimum(.25 + dout * .10, 1.2) - np.maximum(dout - 10, 0) * .4      # a dyke with a crest and an outer slope where the ground lies lower
+            vv = np.where(ww, np.minimum(v, L - depth), np.where(dout < 76, np.maximum(v, bank), v))
             near = np.clip(1 - dout / 14, 0, 1) * ~ww; tgt = L + .3 + dout * .22; vv = np.where((~ww) & (vv > tgt), vv * (1 - near) + tgt * near, vv)     # soften cliffs at the waterline
             gd = guard[a:b, c:e].astype(np.float32); vv = vv * (1 - gd) + v * gd
             sr, sc = slice(r0 - a, r0 - a + min(TS, NY - r0)), slice(c0 - c, c0 - c + min(TS, NX - c0)); fin[r0:r0 + TS, c0:c0 + TS] = vv[sr, sc]
