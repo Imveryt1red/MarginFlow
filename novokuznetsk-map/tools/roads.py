@@ -44,12 +44,13 @@ def ground(c, r, tin):
     """ground mesh; colour = (edge distance or bare soil, wear or forest floor, brightness, surface id)"""
     xy, T, lab, L = r['xy'], r['T'], r['lab'], r['L']; out = Mesh(); g = 2.0
     nz = np.c_[-(c.z(xy[:, 0] + g, xy[:, 1]) - c.z(xy[:, 0] - g, xy[:, 1])) / (2 * g), -(c.z(xy[:, 0], xy[:, 1] + g) - c.z(xy[:, 0], xy[:, 1] - g)) / (2 * g), np.ones(len(xy))]; nz /= np.linalg.norm(nz, axis=1, keepdims=True)
+    W = [w.line for w in c.lW.near(box(*r['b'].bounds).buffer(150)) if w.kind != 'foot']; near = np.interp(dist_to(xy, unary_union(W)) if W else np.full(len(xy), 999.), (45, 130), (1., .3))         # bare soil only under the dense woods by the roads
     tt = tint(c, xy); bright = np.clip(.5 + (tt['red'] * .5 + tt['green'] * .5 - 480) / 900, 0, 1)
     for k in range(12):
         m = lab == k
         if not m.any(): continue
         v, i = np.unique(T[m], return_inverse=True); i = i.reshape(-1, 3); z = r['z'][v] + tin.offs(k)[v]; col = np.zeros((len(v), 4)); col[:, 3] = k; p = xy[v]
-        if k == GROUND: col[:, 0] = tt['bare'][v] * 255; col[:, 1] = np.clip(tt['forest'][v] * 1.15 - .1, 0, 1) * 255; col[:, 2] = bright[v] * 255
+        if k == GROUND: col[:, 0] = tt['bare'][v] * 255; col[:, 1] = np.clip(tt['forest'][v] * 1.15 - .1, 0, 1) * near[v] * 255; col[:, 2] = bright[v] * 255
         else:
             d = dist_to(p, L['poly'][k]); col[:, 0] = np.clip(d / 2.55, 0, 1) * 255; col[:, 2] = bright[v] * 255
             if k == ASPH and L['roads']:
@@ -178,12 +179,12 @@ def rails(c, r, tin, bl):
             for o0, h0, o1, h1, nrm in ((-.07, -.17, -.035, 0, -1), (-.035, 0, .035, 0, 0), (.035, 0, .07, -.17, 1)):
                 A, B = p + nn * (s + o0), p + nn * (s + o1); i = own if nrm == 0 else own[~paved[own]]
                 if not len(i): continue
-                Q = np.stack([np.c_[A[i], top[i] + h0], np.c_[A[i + 1], top[i + 1] + h0], np.c_[B[i + 1], top[i + 1] + h1], np.c_[B[i], top[i] + h1]], 1)[:, ::-1].reshape(-1, 3); N = np.array([0, 0, 1.]) if nrm == 0 else np.repeat(np.c_[nn[i] * nrm * .95, np.full(len(i), .3)], 4, 0)
+                Q = np.stack([np.c_[A[i], top[i] + h0], np.c_[A[i + 1], top[i + 1] + h0], np.c_[B[i + 1], top[i + 1] + h1], np.c_[B[i], top[i] + h1]], 1).reshape(-1, 3); N = np.array([0, 0, 1.]) if nrm == 0 else np.repeat(np.c_[nn[i] * nrm * .95, np.full(len(i), .3)], 4, 0)
                 bl.add(Q, N, (196, 196, 198) if nrm == 0 else (126, 106, 92), None, np.zeros((len(Q), 2)), (MAT['metal'], 0, 0, 0))
         i = own[~paved[own]]                                   # sleepers
         if len(i) and w.kind == 'rail' or len(i):
-            A, B = p - nn * 1.35, p + nn * 1.35; h = zz - .135; Q = np.stack([np.c_[A[i], h[i]], np.c_[A[i + 1], h[i + 1]], np.c_[B[i + 1], h[i + 1]], np.c_[B[i], h[i]]], 1)[:, ::-1].reshape(-1, 3)
-            u = t / 2.2; UV = np.stack([np.c_[np.zeros(len(i)), u[i]], np.c_[np.zeros(len(i)), u[i + 1]], np.c_[np.ones(len(i)), u[i + 1]], np.c_[np.ones(len(i)), u[i]]], 1)[:, ::-1].reshape(-1, 2); UM = np.stack([A[i], A[i + 1], B[i + 1], B[i]], 1)[:, ::-1].reshape(-1, 2) % 50
+            A, B = p - nn * 1.35, p + nn * 1.35; h = zz - .135; Q = np.stack([np.c_[A[i], h[i]], np.c_[A[i + 1], h[i + 1]], np.c_[B[i + 1], h[i + 1]], np.c_[B[i], h[i]]], 1).reshape(-1, 3)
+            u = t / 2.2; UV = np.stack([np.c_[np.zeros(len(i)), u[i]], np.c_[np.zeros(len(i)), u[i + 1]], np.c_[np.ones(len(i)), u[i + 1]], np.c_[np.ones(len(i)), u[i]]], 1).reshape(-1, 2); UM = np.stack([A[i], A[i + 1], B[i + 1], B[i]], 1).reshape(-1, 2) % 50
             bl.add(Q, (0, 0, 1), (150, 146, 140), UV, UM, (MAT['ballast'], OPEN['sleeper'][0], 0, 0))
 
 

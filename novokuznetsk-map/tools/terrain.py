@@ -75,6 +75,40 @@ def bare_earth(river, ponds):
 
 
 # ------------------------------------------------------------------ road and rail profiles
+def kerbs(W):
+    """{(line, vertex): metres to the edge of the wider road it meets there}: the slope of a side street starts at the kerb, not at the axis"""
+    at = {}; out = {}
+    def way(w, k): a, b = w.xy[max(k - 1, 0)], w.xy[min(k + 1, len(w.xy) - 1)]; e = b - a; return e / max(np.hypot(*e), 1e-6)
+    for i, w in enumerate(W):
+        if not w.bridge and not w.tunnel and w.kind in ('road', 'tram'): [at.setdefault(n, []).append((i, k)) for k, n in enumerate(w.nodes)]
+    for L in at.values():
+        for i, k in L:
+            for j, m in L:
+                if i == j or W[j].width < W[i].width - .5: continue
+                u, v = way(W[i], k), way(W[j], m); sn = abs(u[0] * v[1] - u[1] * v[0])
+                if sn > .5: out[i, k] = max(out.get((i, k), 0), (W[j].width / 2 + .6) / sn)
+    return out
+
+
+def couple(W, ids, P):
+    """lines that run side by side share their height, or the ground between them would tilt the carriageway:
+    a tram beside a street, twin carriageways, a lane or a pavement along a road. Rows of (node, node a, node b, t, weight)"""
+    from shapely.strtree import STRtree
+    flat = [i for i, w in enumerate(W) if not w.bridge and not w.tunnel]; na, nb, wi = [], [], []
+    for i in flat: L = ids[i]; na.append(L[:-1]); nb.append(L[1:]); wi.append(np.full(len(L) - 1, i))
+    na, nb, wi = map(np.concatenate, (na, nb, wi)); k = np.hypot(*(P[nb] - P[na]).T) > .05; na, nb, wi = na[k], nb[k], wi[k]
+    half = np.array([w.width / 2 if w.kind != 'foot' else .9 for w in W]); gap = np.array([{'road': 5., 'tram': 5., 'foot': 3., 'rail': 2.5}[w.kind] for w in W]); foot = np.array([w.kind == 'foot' for w in W])
+    seg = shapely.linestrings(np.stack([P[na], P[nb]], 1)); tree = STRtree(seg)
+    q = np.concatenate([ids[i] for i in flat]); qi = np.concatenate([np.full(len(ids[i]), i) for i in flat]); dr = np.concatenate([np.gradient(P[ids[i]], axis=0) if len(ids[i]) > 1 else np.zeros((1, 2)) for i in flat]); dr /= np.maximum(np.hypot(*dr.T), 1e-6)[:, None]
+    a, s = tree.query(shapely.points(P[q]), predicate='dwithin', distance=half[qi] + 7 + 5.); k = (wi[s] != qi[a]) & (na[s] != q[a]) & (nb[s] != q[a]); a, s = a[k], s[k]
+    e = P[nb[s]] - P[na[s]]; l = np.hypot(*e.T); t = np.clip(((P[q[a]] - P[na[s]]) * e).sum(1) / l ** 2, 0, 1); d = np.hypot(*(P[na[s]] + e * t[:, None] - P[q[a]]).T)
+    i, j = qi[a], wi[s]; free = d - half[i] - half[j]; reach = np.minimum(gap[i], gap[j]); par = np.abs((e / l[:, None] * dr[a]).sum(1)); f = np.where(d < half[j] + .8, 1., np.clip(1 - free / reach, 0, 1) * np.clip((par - .75) / .2, 0, 1))
+    off = np.abs(((P[q[a]] - P[na[s]] - e * t[:, None]) * e).sum(1)) / l                                                      # beside it, not ahead of its end
+    k = (f > .02) & ~(foot[j] & ~foot[i]) & (off < .35 * d + .3); a, s, t, d, f = a[k], s[k], t[k], d[k], f[k]                                   # a pavement follows the road, not the other way round
+    o = np.lexsort((d, wi[s], a)); first = np.r_[True, (np.diff(a[o]) != 0) | (np.diff(wi[s][o]) != 0)]; o = o[first]     # nearest piece of every neighbour
+    log('coupled nodes', len(o)); return q[a[o]], na[s[o]], nb[s[o]], t[o], f[o]
+
+
 def solve_profiles(W, z10, water_u, wl10):
     """least squares heights along every line: follow the ground, stay smooth, share junction nodes, clear what a bridge spans"""
     samp = lambda p: bilinear(z10, p[:, 0], p[:, 1], 10.0)
@@ -82,12 +116,13 @@ def solve_profiles(W, z10, water_u, wl10):
     def node(key, p):
         if key not in idx: idx[key] = len(pos); pos.append(p)
         return idx[key]
-    ids = []
-    for w in W:
-        step = 7.0 if w.kind == 'road' else 9.0; L = []
+    ids = []; edge = kerbs(W)
+    for i, w in enumerate(W):
+        step = 7.0 if w.kind == 'road' else 9.0; L = []; cum = np.r_[0, np.cumsum(np.hypot(*np.diff(w.xy, axis=0).T))]; kb = [cum[k] + g * r for k in range(len(cum)) for r in [edge.get((i, k), 0)] if r for g in (-1, 1)]
         for k in range(len(w.xy) - 1):
-            a, b = w.xy[k], w.xy[k + 1]; n = max(1, int(np.ceil(np.hypot(*(b - a)) / step)))
-            for s in range(n): L.append(node(w.nodes[k] if s == 0 else (w.id, k, s), a + (b - a) * s / n))
+            a, b = w.xy[k], w.xy[k + 1]; l = cum[k + 1] - cum[k]; fix = sorted({0., *[round(v - cum[k], 2) for v in kb if cum[k] + 1.2 < v < cum[k + 1] - 1.2]}) + [l]
+            t = [u + (v - u) * s / m for u, v in zip(fix[:-1], fix[1:]) for m in [max(1, int(np.ceil((v - u) / step)))] for s in range(m)]
+            for s, q in enumerate(t): L.append(node(w.nodes[k] if s == 0 else (w.id, k, s), a + (b - a) * q / max(l, 1e-6)))
         L.append(node(w.nodes[-1], w.xy[-1])); ids.append(np.array(L))
     P = np.array(pos); N = len(P); zd = samp(P); wd = np.zeros(N); rows, cols, vals, rhs = [], [], [], []; r = 0
     lam = {'road': 26.0, 'foot': 12.0, 'rail': 170.0, 'tram': 60.0}; nb = {}
@@ -106,6 +141,8 @@ def solve_profiles(W, z10, water_u, wl10):
                 u, v = P[arms[i][0]] - P[e], P[arms[j][0]] - P[e]; a, b = np.hypot(*u), np.hypot(*v)
                 if a < .1 or b < .1 or arms[i][2] != arms[j][2] or (u @ v) / a / b > -.85: continue
                 f = min(arms[i][1], arms[j][1]) ** 2 / ((a + b) / 2) ** .5; rows += [r] * 3; cols += [arms[i][0], e, arms[j][0]]; vals += [f / a, -f / a - f / b, f / b]; rhs.append(0); r += 1
+    q, a, b, t, f = couple(W, ids, P); f = f * 17.; n = len(q); k = r + np.arange(n); r += n                               # weight against 7 of the ground under a node
+    rows = np.concatenate([rows, k, k, k]); cols = np.concatenate([cols, q, a, b]); vals = np.concatenate([vals, f, -f * (1 - t), -f * t])
     A = sp.csr_matrix((vals, (rows, cols)), shape=(r, N)); S = (A.T @ A).tocsr()
     from shapely.strtree import STRtree
     low = [w for w in W if not w.bridge and w.kind != 'foot']; tree = STRtree([w.line for w in low]); info = []
@@ -153,19 +190,21 @@ def main():
         v = bilinear(dsm, X[k], Y[k], 10.0) if k.any() else bilinear(dsm, [p.centroid.x], [p.centroid.y], 10.0); lev.append(float(np.percentile(v, 25)))
     core = district().buffer(400); W = network.load(core.buffer(300)); log('ways', len(W))
     W = [w for w in W if not (w.tunnel and w.tags.get('tunnel') == 'culvert')]
-    prof = solve_profiles(W, z10, unary_union([river] + ponds), wl10); log('profiles solved')
+    water_u = unary_union([river] + ponds); prof = solve_profiles(W, z10, water_u, wl10); log('profiles solved')
 
     # height field at 2 m
     xs, ys = grid_xy(); r5 = ni.zoom(z10, 1, order=1)
     Z = ni.map_coordinates(z10, np.meshgrid(np.arange(NY) * RES / 10, np.arange(NX) * RES / 10, indexing='ij'), order=1, mode='nearest', output=np.float32); log('upsampled')
-    seed = np.zeros((NY, NX), np.float32); cnt = np.zeros((NY, NX), np.float32); half = np.zeros((NY, NX), np.float32)
+    seed = np.zeros((NY, NX), np.float32); cnt = np.zeros((NY, NX), np.float32); half = np.zeros((NY, NX), np.float32); road = np.zeros((NY, NX), bool)
     order = sorted(range(len(W)), key=lambda i: W[i].rank)
     for i in order:
         w = W[i]; P, z = prof[i]
-        if w.bridge or w.tunnel and w.tags.get('layer', '0').startswith('-'): continue
+        if w.tunnel and w.tags.get('layer', '0').startswith('-'): continue
+        if w.bridge and (w.kind == 'foot' or (z - bilinear(Z, *P.T)).max() > 1.8 or w.line.length > 24 and shapely.intersects(water_u, w.line)): continue     # a short low bridge over a ditch or a brook is a culvert
         d = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; t = np.arange(0, d[-1] + 1e-6, 1.0); px, py, pz = (np.interp(t, d, v) for v in (P[:, 0], P[:, 1], z))
         c, r = np.round((px - X0) / RES).astype(int), np.round((Y1 - py) / RES).astype(int); k = (c >= 0) & (c < NX) & (r >= 0) & (r < NY)
         f = {'road': 1.0, 'rail': 3.0, 'tram': 1.5, 'foot': .02}[w.kind] * (1 + w.rank)
+        if w.kind != 'foot': road[r[k], c[k]] = True
         np.add.at(seed, (r[k], c[k]), pz[k] * f); np.add.at(cnt, (r[k], c[k]), f); np.maximum.at(half, (r[k], c[k]), w.width / 2 if w.kind != 'foot' else .8)
     m = cnt > 0; seed[m] /= cnt[m]; log('seeded', m.sum())
     # blend tile by tile to keep memory small
@@ -174,7 +213,8 @@ def main():
         for c0 in range(0, NX, TS):
             a, b, c, e = max(r0 - PAD, 0), min(r0 + TS + PAD, NY), max(c0 - PAD, 0), min(c0 + TS + PAD, NX); mm = m[a:b, c:e]
             if not mm.any(): continue
-            dist, (ir, ic) = ni.distance_transform_edt(~mm, return_indices=True); dist *= RES
+            dist, (ir, ic) = ni.distance_transform_edt(~mm, return_indices=True); dist *= RES; rr = road[a:b, c:e]
+            if rr.any(): d2, (jr, jc) = ni.distance_transform_edt(~rr, return_indices=True); d2 *= RES; own = d2 <= half[a:b, c:e][jr, jc] + 1.; dist, ir, ic = np.where(own, d2, dist), np.where(own, jr, ir), np.where(own, jc, ic)
             zn, hw = seed[a:b, c:e][ir, ic], half[a:b, c:e][ir, ic]; edge = dist - hw                       # metres outside the carriageway
             near = (dist < 45).astype(np.float32); G = lambda v, s: ni.gaussian_filter(v, s, truncate=3)
             zs = G(zn * near, 1.3) / np.maximum(G(near, 1.3), 1e-3)

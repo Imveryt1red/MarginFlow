@@ -11,9 +11,13 @@ def room(g, w, line):
 
 
 def check(c, cx, cy, n, ex):
+    hit, P = c.last; rails = [w for w in c.lW.near(cbox(cx, cy)) if w.kind in ('rail', 'tram') and not w.bridge and not w.tunnel]
+    if rails and len(P.posts):                                               # nothing may stand on a track
+        Q = np.array(P.posts).reshape(-1, 5); T = STRtree([w.line.buffer(1.6 if w.kind == 'tram' else 1.75) for w in rails])
+        for a, k in zip(*T.query(shapely.points(Q[:, :2]), predicate='within')): n['post', rails[k].kind] += 1; ex['post', rails[k].kind].append((rails[k].id, round(Q[a][0], 1), round(-Q[a][1], 1)))
     rd = [w for w in c.lW.near(cbox(cx, cy)) if w.kind == 'road' and not w.tunnel]
     if not rd: return
-    hit, P = c.last; T = STRtree([w.line.buffer(max(w.width / 2 - .3, .8), cap_style='flat') for w in rd])
+    T = STRtree([w.line.buffer(max(w.width / 2 - .3, .8), cap_style='flat') for w in rd])
 
     def look(geoms, tags, z0, z1):
         for a, k in zip(*T.query(geoms, predicate='intersects')):

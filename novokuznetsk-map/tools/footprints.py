@@ -1,8 +1,18 @@
-"""All building footprints of the area with tags, in metres. Overlaps removed, multipolygons assembled."""
-import warnings; warnings.filterwarnings('ignore')
+"""All building footprints of the area with tags, in metres. Overlaps removed, multipolygons assembled.
+
+Halls, shops and depots that OpenStreetMap lacks or shows as a small square were measured by eye on imagery: data/traced.json.
+"""
+import collections, warnings; warnings.filterwarnings('ignore')
 from geo import *
 from shapely.strtree import STRtree
 from shapely import affinity
+
+
+def traced():
+    """ids to leave out, {id: rows}, conveyor galleries; coordinates are those of the finished map (x east, z south)"""
+    T = json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/data/traced.json')); by = collections.defaultdict(list)
+    for q in T['shapes']: by[q['id']].append(q)
+    return set(T['absent']), by, [q for q in T['shapes'] if q['kind'] == 'gallery']
 
 
 def load():
@@ -24,12 +34,22 @@ def load():
             if not p.is_valid: p = p.buffer(0)
             for g in getattr(p, 'geoms', [p]):
                 if g.geom_type == 'Polygon' and g.area > 6: B.append((i, g, t))
+    absent, T, _ = traced(); tags = {i: t for i, g, t in sorted(B, key=lambda b: b[1].area)}; B = [b for b in B if b[0] not in absent and b[0] not in T]; new = 9100000000
+    for i, rows in T.items():
+        for k, q in enumerate(q for q in rows if 'shape' in q):
+            g = Polygon([(x, -z) for x, z in q['shape']]); new += k > 0; B.append((i if k == 0 else new, g if g.is_valid else g.buffer(0), {'building': 'yes', **(tags.get(i, {}) if k == 0 else {}), 'traced': q}))
     B = [(i, g.simplify(.12), t) for i, g, t in B if core.contains(g.centroid)]
     # drop duplicates drawn on top of each other
     B.sort(key=lambda b: -b[1].area); tree = STRtree([b[1] for b in B]); drop = set()
     for a, (i, g, t) in enumerate(B):
         for b in tree.query(g, predicate='intersects'):
             if b > a and b not in drop and a not in drop and B[b][1].intersection(g).area > .6 * B[b][1].area: drop.add(b)
+    # a measured flat roof ends at the wall of the bigger neighbour
+    for a, (i, g, t) in enumerate(B):
+        for b in tree.query(g, predicate='intersects'):
+            q = B[b][2].get('traced')
+            if b > a and q and not {a, b} & drop and q.get('roof') == 'flat' and not q.get('h') and B[b][1].intersection(g).area > 3:
+                r = B[b][1].difference(g.buffer(.03, join_style='mitre')); B[b] = (B[b][0], max(getattr(r, 'geoms', [r]), key=lambda p: p.area), B[b][2])
     return [b for k, b in enumerate(B) if k not in drop]
 
 

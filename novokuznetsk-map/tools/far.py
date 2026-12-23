@@ -17,7 +17,7 @@ OUT = 4                                                       # outer tiles are 
 
 def fields(c):
     """grids at 12.5 m: surface height including tree crowns and water, tone maps"""
-    if not hasattr(c, 'chm'): c.chm = np.load(BUILD + '/chm2.npy', mmap_mode='r')
+    if not hasattr(c, 'chm'): c.chm = np.load(BUILD + '/crown2.npy', mmap_mode='r')
     Z = np.array(c.Z[::2, ::2], np.float32); H = np.nan_to_num(np.array(c.chm[::2, ::2], np.float32))[:Z.shape[0], :Z.shape[1]]; W = np.array(c.WL[::2, ::2], np.float32); Z = np.where(np.isnan(W) | (W < Z - .4), Z, W)
     tall = ni.uniform_filter((H > 4).astype(np.float32), 9); can = ni.uniform_filter(H, 9) * np.clip((tall - .45) / .3, 0, 1); return ni.uniform_filter(Z, 3), can, tall                              # 4 m grids
 
@@ -67,6 +67,7 @@ def box_house(M, o, z, zt):
 def height(o):
     k = o['kind']; n = o['floors']
     if o['id'] in (619066812, 1514576395): return 13.5 if k == 'church' else 32.
+    if o.get('h'): return o['h']
     return {'house': 3.0 + 2.75 * (n - 1), 'cottage': 2.7, 'garage': 2.9, 'shed': 2.4, 'canopy': 5.4, 'church': 9., 'watertower': 16.}.get(k) or (n * plan.STOREY.get(o['style'], 2.8) + 1.6 if k == 'flats' else (7.2 if o['area'] > 1500 else 5.0 if o['area'] > 500 else 3.7) if k == 'industrial' else n * plan.STOREY.get(k, 3.3) + .8)
 
 
@@ -110,9 +111,12 @@ def tile(c, F, x0, y1, size, step, skip=(), houses=True):
     if houses:
         for o in c.lB.near(box(x0, y1 - size, x0 + size, y1)):
             if x0 <= o['x'] < x0 + size and y1 - size <= o['y'] < y1 and o['area'] > 14 and o['kind'] != 'canopy': g = float(c.z(o['x'], o['y'])); box_house(M, o, g, g + height(o) + (.5 if o['kind'] in ('flats', 'house') else 0)); landmarks(c, M, o, g)
-        for i, x, y, t in c.P[('man_made', 'chimney')]:
+        from landmarks import STACKS, HEADFRAME
+        for x, y, H, r0, r1 in [(x, y, *((100., 4.9, 2.7) if i == 4628440689 else (48., 3.4, 2.2))) for i, x, y, t in c.P[('man_made', 'chimney')]] + [(x, -z, H, a, b) for x, z, H, a, b, _ in STACKS]:
             if x0 <= x < x0 + size and y1 - size <= y < y1:
-                H, r0, r1 = (100., 4.9, 2.7) if i == 4628440689 else (48., 3.4, 2.2); g = float(c.z(x, y)); [spin(M, (x, y), [(g + H * k / 9 - (k == 0) * 2, r0 + (r1 - r0) * k / 9), (g + H * (k + 1) / 9, r0 + (r1 - r0) * (k + 1) / 9)], (184, 76, 60) if k % 2 == 0 and k >= (2 if H > 60 else 8) else (228, 224, 218)) for k in range(9)]
+                g = float(c.z(x, y)); [spin(M, (x, y), [(g + H * k / 9 - (k == 0) * 2, r0 + (r1 - r0) * k / 9), (g + H * (k + 1) / 9, r0 + (r1 - r0) * (k + 1) / 9)], (184, 76, 60) if k % 2 == 0 and k >= (2 if H > 60 else 8) else (228, 224, 218)) for k in range(9)]
+        x, y = HEADFRAME[0], -HEADFRAME[1]
+        if x0 <= x < x0 + size and y1 - size <= y < y1: g = float(c.z(x, y)); spin(M, (x, y), [(g - 1, 5.), (g + 25, 5.), (g + 25.1, 2.6), (g + 38, 2.2)], (142, 112, 92), 4)
     return M
 
 

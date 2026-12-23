@@ -64,6 +64,7 @@ def layers(c, q):
     for w in roads:
         if w.cls in STRIP and w.surface == 'asphalt' and not w.tags.get('junction'): g, s = STRIP[w.cls]; outer.append(buf(w, w.width / 2 + g + s)); inner.append(buf(w, w.width / 2 + g))
     band = cut(sub(U(outer), U(inner)), urban) if outer else EMPTY
+    track = U([buf(w, 2.9 if w.kind == 'rail' else 2.1) for w in W if w.kind in ('rail', 'tram') and not w.bridge]); band = sub(band, track) if not track.is_empty else band
     foot = [w for w in W if w.kind == 'foot' and not w.bridge and not w.tunnel]
     F = U([buf(w, w.width / 2) for w in foot if w.surface != 'dirt']); P = U([buf(w, w.width / 2) for w in foot if w.surface == 'dirt'])
     X = []                                                     # links between the pavement and the kerb at the crossings
@@ -187,7 +188,11 @@ def triangulate(c, cx, cy, L=None):
     X = [refine_points(c, b, None)]
     for w in L['rail'][:0]: pass
     X = np.concatenate(X); hit = np.zeros(len(X), bool); hit[np.unique(st.query(shapely.points(X), predicate='dwithin', distance=1.6)[0])] = True; X = X[~hit]
-    r = tri.triangulate(dict(vertices=np.concatenate([P, X]), segments=S), 'p'); xy, T = r['vertices'], r['triangles']
+    try: r = tri.triangulate(dict(vertices=np.concatenate([P, X]), segments=S), 'p')
+    except RuntimeError:                                      # rounding made two lines cross: node them once more on the same grid
+        g = shapely.union_all(shapely.linestrings(P[S]), grid_size=.01); q = np.array([k for l in g.geoms for k in zip(l.coords[:-1], l.coords[1:])])
+        V, inv_ = np.unique(np.round(q * 100).astype(np.int64).reshape(-1, 2), axis=0, return_inverse=True); S = np.unique(np.sort(inv_.reshape(-1, 2), 1), axis=0); S = S[S[:, 0] != S[:, 1]]; P = V / 100.; r = tri.triangulate(dict(vertices=np.concatenate([P, X]), segments=S), 'p')
+    xy, T = r['vertices'], r['triangles']
     a, b_, c_ = xy[T[:, 0]], xy[T[:, 1]], xy[T[:, 2]]; ar = ((b_ - a)[:, 0] * (c_ - a)[:, 1] - (b_ - a)[:, 1] * (c_ - a)[:, 0]) / 2; T[ar < 0] = T[ar < 0][:, ::-1]; T = T[np.abs(ar) > 1e-5]
     m = xy[T].mean(1); lab = np.full(len(T), GROUND, np.int8); un = np.ones(len(T), bool)
     for k in (ASPH, GRAVEL, DIRT, KERB, WALK, BALLAST, PLAZA, PATH, CONCRETE, PITCH, SAND):

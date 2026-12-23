@@ -7,8 +7,9 @@ from footprints import obb
 import conflicts
 
 COL = dict(white=(231, 229, 223), grey=(198, 198, 194), sand=(214, 202, 176), blue=(164, 186, 204), mint=(180, 205, 191), silicate=(240, 238, 231), redbrick=(236, 234, 232), yellowbrick=(233, 207, 150), ochre=(224, 193, 134), pink=(222, 178, 162), cream=(235, 223, 194),
-           green=(136, 162, 128), logbrown=(206, 166, 122), loggrey=(180, 174, 164), logdark=(134, 104, 80), brown=(134, 94, 68), weathered=(196, 188, 176), lightblue=(168, 196, 214), concrete=(228, 225, 217), rust=(232, 226, 220), red=(182, 54, 46), yellow=(228, 184, 66), steelblue=(112, 138, 166), steelgrey=(164, 170, 174))
-ROOF = dict(slate=(232, 232, 226), grey=(158, 161, 162), green=(80, 114, 88), red=(152, 64, 52), blue=(74, 104, 152), brown=(116, 78, 60), bitumen=(232, 230, 226))
+           green=(136, 162, 128), logbrown=(206, 166, 122), loggrey=(180, 174, 164), logdark=(134, 104, 80), brown=(134, 94, 68), weathered=(196, 188, 176), lightblue=(168, 196, 214), concrete=(228, 225, 217), rust=(232, 226, 220), red=(182, 54, 46), orange=(214, 140, 84), yellow=(228, 184, 66), steelblue=(112, 138, 166), steelgrey=(164, 170, 174))
+ROOF = dict(slate=(232, 232, 226), darkslate=(150, 150, 148), grey=(158, 161, 162), steel=(186, 194, 200), white=(226, 229, 230), green=(80, 114, 88), teal=(58, 128, 124), red=(152, 64, 52), orange=(196, 112, 64), blue=(74, 104, 152),
+            steelblue=(132, 156, 182), darkblue=(50, 64, 104), brown=(116, 78, 60), bitumen=(232, 230, 226))
 WHITE_, GREY_, DARK, CONC, TIN = (236, 235, 230), (170, 170, 168), (70, 72, 74), (206, 203, 195), (178, 182, 184)
 
 
@@ -164,7 +165,7 @@ def porch(M, s, p, n, zg, zf, w=2.4, d=1.5, canopy='slab', col=CONC, height=2.35
 # ------------------------------------------------------------------ apartment blocks
 def flats(s):
     o, M, rng = s.o, s.M, s.rng; st = o['style']; H, n = STOREY[st], o['floors']; zf = s.mid + BASE[st]; top = zf + n * H; col = s.tint(s.col); acc = jit(rng, rng.choice([(206, 126, 92), (120, 150, 176), (150, 172, 140), (196, 176, 140), (222, 218, 206), (222, 218, 206)]), 6)
-    wm = {'panel9': 'panel', 'panel5': 'panel', 'brick5': 'redbrick' if o['color'] == 'redbrick' else 'silicate', 'stalin': 'stucco' if rng.random() < .5 else 'plaster', 'plaster2': 'stucco' if rng.random() < .6 else 'plaster'}[st]; mt = MAT[wm]; joints = 8 if wm == 'panel' else 0
+    wm = {'panel9': 'panel', 'panel5': 'panel', 'brick5': 'redbrick' if o['color'] == 'redbrick' else 'silicate', 'stalin': 'stucco' if rng.random() < .5 else 'plaster', 'plaster2': 'stucco' if rng.random() < .6 else 'plaster'}[st]; wm = 'silicate' if o['color'] == 'yellowbrick' else wm; mt = MAT[wm]; joints = 8 if wm == 'panel' else 0
     win = OPEN['warm' if st in ('stalin', 'plaster2') else 'win'][0]; attic = 1.75 if st == 'panel9' else .55 if o['roof'] == 'flat' else .35; s.top = top + attic; plinth = (188, 184, 176, 90) if st != 'stalin' else (196, 188, 172, 80); pm = MAT['concrete'] if st in ('panel9', 'panel5') else MAT['plaster']
     shops = o.get('pois') or []
     for k, e in enumerate(o['plan']):
@@ -199,11 +200,11 @@ def flats(s):
         para = .55 if st == 'panel9' else .28; flat(M, s, top + attic - para, para, col, mt, roofmat=MAT['bitumen' if o['roof'] == 'flat' else 'ribbed'], roofcol=(232, 230, 226) if o['roof'] == 'flat' else (222, 220, 214)); rooftop(s, top + attic - para, st)
         if st != 'panel9': cornice(M, P, top + attic - .02, CONC, .3, .1)
     else:
-        z = top + attic; mat = {'slate': 'slate'}.get(o['roofcol'], 'seam' if s.seed % 3 else 'corrugated')
+        z = top + attic; mat = {'slate': 'slate', 'darkslate': 'slate'}.get(o['roofcol'], 'seam' if s.seed % 3 else 'corrugated')
         if st == 'stalin': cornice(M, P, top + .02, jit(rng, (236, 230, 214), 3), .55, .34); band(M, s, zf + H - .12, (236, 230, 214)); band(M, s, zf - .08, (190, 182, 168), .06, .12)
         elif st == 'plaster2': band(M, s, zf + H - .1, jit(rng, (236, 230, 214), 3), .06, .12)
         c, u, L, W = frame(P)
-        if o['roof'] == 'gable_low' and P.area > .93 * L * W: h = min(W / 2 * .30, 2.3); gable(M, s, c, u, L, W, z, h, 'gable', mt, col, s.tint(s.rc, .5), MAT[mat], .5, attic=False); zr = z + h
+        if o['roof'] == 'gable_low' and P.area > .93 * L * W and s.seed % 6 == 0: h = min(W / 2 * .30, 2.3); gable(M, s, c, u, L, W, z, h, 'gable', mt, col, s.tint(s.rc, .5), MAT[mat], .5, attic=False); zr = z + h
         else: zr = hip(M, P, z, {'gable_low': .30, 'stalin': .46, 'plaster2': .50}.get(o['roof'] if o['roof'] == 'gable_low' else st, .4), .6 if st == 'plaster2' else .7, s.tint(s.rc, .5), MAT[mat])
         chimneys(s, zr, z, 3 if st != 'plaster2' else 2)
     if st in ('stalin', 'plaster2'):                                       # drainpipes at the corners
@@ -304,7 +305,7 @@ def public(s):
             if poi: sign(poi, (e.a + e.b) / 2 + e.n * .2, e.dir, zb + hb / 2, min(L * .8, 11), hb * .9)
         elif front and poi: j = N // 2; sign(poi, q(j) + e.dir * w / 2 + e.n * .1, e.dir, min(zf + H - .1, zf + 3.2) + (.35 if k != 'service' else 0), min(L * .8, 5), .6)
     if o['roof'] in ('hip', 'gable_low'):
-        c, u, L, W = frame(P); mat = MAT['slate' if o['roofcol'] == 'slate' else 'seam' if s.seed % 2 else 'metaltile']; z = top + para
+        c, u, L, W = frame(P); mat = MAT['slate' if o['roofcol'] in ('slate', 'darkslate') else 'seam' if s.seed % 2 else 'metaltile']; z = top + para
         if P.area > .93 * L * W and o['roof'] == 'gable_low': gable(M, s, c, u, L, W, z, min(W / 2 * .35, 2.6), 'gable', mt, col, s.tint(s.rc, .4), mat, .5, attic=False)
         else: zr = hip(M, P, z, .46 if k != 'seminary' else .7, .6, s.tint(s.rc, .4), mat); (k in ('public', 'seminary', 'school')) and chimneys(s, zr, z, 2, (.7, .7), False)
     else:
@@ -315,13 +316,13 @@ def public(s):
 
 # ------------------------------------------------------------------ industry and garages
 def industrial(s):
-    o, M, rng = s.o, s.M, s.rng; P = o['poly']; big = o['area'] > 500; H = (7.2 if o['area'] > 1500 else 5.4 if big else 3.6) * (1.25 if o['floors'] > 1 else 1); zf = s.mid + .12; top = zf + H
-    wm = {'concrete': 'concrete', 'silicate': 'silicate', 'redbrick': 'redbrick'}.get(o['color'], 'corrugated'); mt = MAT[wm]; col = s.tint(s.col, 1.3); E = o['plan']; lg = max(range(len(E)), key=lambda i: E[i].len); gm = OPEN['gatewide'][0]; rows = 2 if H > 7 else 1; para = .5 if o['roof'] == 'flat' else 0; s.top = top + para
+    o, M, rng = s.o, s.M, s.rng; P = o['poly']; big = o['area'] > 500; H = o.get('h') or (7.2 if o['area'] > 1500 else 5.4 if big else 3.6) * (1.25 if o['floors'] > 1 else 1); zf = s.mid + .12; top = zf + H
+    wm = {'concrete': 'concrete', 'silicate': 'silicate', 'redbrick': 'redbrick'}.get(o['color'], 'corrugated'); mt = MAT[wm]; col = s.tint(s.col, 1.3); E = o['plan']; lg = max(range(len(E)), key=lambda i: E[i].len); gm = OPEN['gatewide'][0]; rows = 1 if H <= 7 else 2 if H < 13 else int(H / 4.5); para = .5 if o['roof'] == 'flat' else 0; s.top = top + para
     for i, e in enumerate(E):
         N = max(1, int(round(e.len / 6))); w = e.len / N; sd = (s.seed + 29 * i) % 251; M.wall(e.a, e.b, s.lo - .6, zf + .9, (150, 146, 138, 120), mat=MAT['concrete']); z0 = zf + .9
         gates = {j for j in range(N) if (rng.random() < (.34 if i == lg else .12) or (i == lg and j == N // 2))} if e.len > 5 and not e.party else set()
         if e.len < 4 or e.party: M.wall(e.a, e.b, z0, top + para, col, mat=mt, seed=sd); continue
-        zs = z0 + (H - .9) * .42; ze = min(zs + 2.2 * rows, top - .3)
+        zs = z0 + (H - .9) * (.42 if H < 13 else .22); ze = min(zs + 2.2 * rows, top - .3)
         M.wall(e.a, e.b, z0, zs, col, 0, 1, 0, 1, mat=mt, seed=sd)
         ws = rng.random() < (.85 if wm != 'corrugated' else .4)
         M.wall(e.a, e.b, zs, ze, col, 0, N * 2, 0, rows, mat=mt, op=OPEN['ind'][0] if ws else 0, seed=sd); M.wall(e.a, e.b, ze, top + para, col, 0, 1, 0, 1, mat=mt, seed=sd)
@@ -329,7 +330,7 @@ def industrial(s):
     if o['roof'] == 'flat': flat(M, s, top, para, col, mt)
     else:
         c, u, L, W = frame(P)
-        if P.area > .9 * L * W: gable(M, s, c, u, L, W, top, W / 2 * .18, 'gable', mt, col, s.tint(s.rc, 1), MAT['corrugated' if o['roofcol'] not in ('slate',) else 'slate'], .4, attic=False)
+        if P.area > .9 * L * W: gable(M, s, c, u, L, W, top, W / 2 * .18, 'gable', mt, col, s.tint(s.rc, 1), MAT['corrugated' if o['roofcol'] not in ('slate', 'darkslate') else 'slate'], .4, attic=False)
         else: hip(M, P, top, .2, .4, s.tint(s.rc, 1), MAT['corrugated'])
     if big and o['roof'] == 'flat': rooftop(s, top, 'low')
 

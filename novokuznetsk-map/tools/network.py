@@ -53,6 +53,11 @@ def width_of(t, cls, name, oneway, wid):
     return WIDTH_CLASS[cls]
 
 
+# road nodes that lie inside a building on the map but beside it on imagery: OSM node -> x, z of the finished map
+MOVED = {4676154704: (-5303.5, 1373.5), 4676154707: (-5446., 1491.), 4676154708: (-5457., 1507.), 13755052009: (-4336., 1850.), 13755052008: (-4336., 1838.), 13755052007: (-4330., 1830.),
+         13755052006: (-4289.5, 1829.5), 13755052005: (-4279.5, 1830.5), 13755052004: (-4275.5, 1836.)}
+
+
 def load(core=None):
     nodes, ways, rels = load_osm()
     apart = []                                       # apartment-sized blocks, used to tell paved yards from village lanes
@@ -72,6 +77,8 @@ def load(core=None):
         else: continue
         if t.get('area') == 'yes': continue
         x, y = fwd([nodes[n][0] for n in nd], [nodes[n][1] for n in nd]); xy = np.c_[x, y]
+        for k, n in enumerate(nd):
+            if n in MOVED: xy[k] = MOVED[n][0], -MOVED[n][1]
         keep = np.r_[True, np.hypot(*np.diff(xy, axis=0).T) > 0.05]
         if keep.sum() < 2: continue
         xy = xy[keep]; nd = [n for n, k in zip(nd, keep) if k]

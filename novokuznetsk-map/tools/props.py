@@ -76,9 +76,10 @@ def tram(s):
             if not s.inside(*p): continue
             other = [o for o in c.lW.near(Point(p), 6.5) if o.kind == 'tram' and o.id != w.id and abs(o.line.distance(Point(p))) > 2]; sd = 1
             if other: k2 = np.array(other[0].line.interpolate(other[0].line.project(Point(p))).coords[0]) - p; sd = -1 if k2 @ nr > 0 else 1
-            for off in (3.3, 2.6, 4.2, 5.2, -3.3):
+            far = other[0].line.distance(Point(p)) if other else 0                                        # outside of the track, else beyond the other one
+            for off in (3.3, 2.6, 2.2, 1.95, 4.2, 5.2, -far - 2.2, -far - 2.8, -far - 1.95, -far - 3.6):
                 h = p + nr * sd * off
-                if not c.lB.near(Point(h), .5) and not any(o.kind == 'road' and o.line.distance(Point(h)) < o.width / 2 + .3 for o in c.lW.near(Point(h), 10)): break
+                if not c.lB.near(Point(h), .5) and not any(o.kind in ('road', 'tram', 'rail') and o.line.distance(Point(h)) < (o.width / 2 + .3 if o.kind == 'road' else 1.85) for o in c.lW.near(Point(h), 10)): break
             else: continue
             zh = float(c.z(*h)); dr = -nr * np.sign((h - p) @ nr); s.put('trampole', *h, d=dr, z=zh); s.posts.append((*h, zh, .13, 8.)); s.wire.tube([(*h, zh + 6.3), (*(p), H(t0) + 5.75)], .01, (52, 46, 40), 3, MAT['plainpaint'])
 
@@ -250,29 +251,48 @@ def fences(s):
 
 
 # ------------------------------------------------------------------ trees
+def noise(i, j):
+    """the same random number for a grid cell in every chunk, 0..1"""
+    h = (i.astype(np.uint64) * np.uint64(73856093) ^ j.astype(np.uint64) * np.uint64(19349663)) & np.uint64(0xffffffff)
+    for k in (1274126177, 2654435761): h = ((h ^ (h >> np.uint64(15))) * np.uint64(k)) & np.uint64(0xffffffff)
+    return ((h ^ (h >> np.uint64(16))) & np.uint64(0xffffff)).astype(np.float32) / 2 ** 24
+
+
+def stems(H, U):
+    """cells with a tree: the tops of the measured canopy first, then the room between them until the crowns close"""
+    G = ni.gaussian_filter(H, .6); score = G * 1.5 + U * 1.2; busy = np.zeros(H.shape, bool)
+    for lo, hi, r in ((13., 99., 5.8), (6.5, 13., 4.4), (2.1, 6.5, 3.4)):                                 # height of the canopy, spacing of the stems
+        k = int(np.ceil(r / RES)); y, x = np.mgrid[-k:k + 1, -k:k + 1]; disc = np.hypot(x, y) * RES < r; zone = (H > lo) & (H <= hi)
+        for it in range(9):
+            free = zone & (ni.distance_transform_edt(~busy) * RES >= r) if busy.any() else zone
+            if not free.any(): break
+            q = np.where(free, score if it == 0 else U, -1.); busy |= free & (q >= ni.maximum_filter(q, footprint=disc))
+    return np.nonzero(busy)
+
+
 def trees(s):
-    """tree tops are the local maxima of the measured canopy height; species follow the conifer map"""
+    """trees stand where the measured canopy is; species follow the conifer map"""
     c = s.c
-    if not hasattr(c, 'chm'): c.chm = np.load(BUILD + '/chm2.npy', mmap_mode='r')
-    x0, y0, x1, y1 = s.b; m = 12; j0, j1 = int((x0 - X0) / RES) - m, int((x1 - X0) / RES) + m; i0, i1 = int((Y1 - y1) / RES) - m, int((Y1 - y0) / RES) + m; ii, jj = np.clip(np.arange(i0, i1), 0, c.chm.shape[0] - 1), np.clip(np.arange(j0, j1), 0, c.chm.shape[1] - 1)
-    H = np.array(c.chm[ii[0]:ii[-1] + 1, jj[0]:jj[-1] + 1], np.float32); H = np.nan_to_num(H); rs = np.random.default_rng(abs(int(x0) * 31 + int(y0))); G = ni.gaussian_filter(H, .6) + rs.random(H.shape) * .02; mx3, mx5 = ni.maximum_filter(G, 3), ni.maximum_filter(G, 5); top = (G > 1.7) & np.where(G > 9, G >= mx5, G >= mx3); deep = ni.distance_transform_edt(ni.binary_closing(H > 3, iterations=2)) * RES; a, b = np.nonzero(top)
-    x = X0 + (b + jj[0]) * RES + rs.uniform(-.9, .9, len(a)); y = Y1 - (a + ii[0]) * RES + rs.uniform(-.9, .9, len(a)); h = H[a, b]; dp = deep[a, b]; k = (x >= x0) & (x < x1) & (y >= y0) & (y < y1); x, y, h, dp = x[k], y[k], h[k], dp[k]
+    if not hasattr(c, 'crown'): c.crown = np.load(BUILD + '/crown2.npy', mmap_mode='r')
+    x0, y0, x1, y1 = s.b; m = 12; j0, j1 = int((x0 - X0) / RES) - m, int((x1 - X0) / RES) + m; i0, i1 = int((Y1 - y1) / RES) - m, int((Y1 - y0) / RES) + m; ii, jj = np.clip(np.arange(i0, i1), 0, c.crown.shape[0] - 1), np.clip(np.arange(j0, j1), 0, c.crown.shape[1] - 1)
+    H = np.nan_to_num(np.array(c.crown[ii[0]:ii[-1] + 1, jj[0]:jj[-1] + 1], np.float32)); I, J = np.meshgrid(np.arange(ii[0], ii[-1] + 1), np.arange(jj[0], jj[-1] + 1), indexing='ij'); rs = np.random.default_rng(abs(int(x0) * 31 + int(y0))); deep = ni.distance_transform_edt(ni.binary_closing(H > 3, iterations=2)) * RES; a, b = stems(H, noise(I, J)); top = ni.maximum_filter(H, 3)
+    x = X0 + (b + jj[0]) * RES + (noise(I[a, b] + 7, J[a, b]) - .5) * 1.8; y = Y1 - (a + ii[0]) * RES + (noise(I[a, b], J[a, b] + 7) - .5) * 1.8; h = (H[a, b] + top[a, b]) / 2; dp = deep[a, b]; k = (x >= x0) & (x < x1) & (y >= y0) & (y < y1); x, y, h, dp = x[k], y[k], h[k], dp[k]
     if not len(x): return
-    # the inside of a wood is thinned out: from the roads nobody sees it
-    lab = s.label(np.c_[x, y]); ok = ~np.isin(lab, (ASPH, GRAVEL, DIRT, BALLAST, KERB, WALK, PLAZA, CONCRETE, PITCH, PATH)); rd = [w.line for w in c.lW.near(box(*s.b).buffer(60)) if w.kind in ('road', 'rail', 'tram')]; dr = dist_to(np.c_[x, y], unary_union(rd)) if rd else np.full(len(x), 99.); keep = np.where((dp > 26) & (dr > 32), .42, np.where((dp > 12) & (dr > 22), .72, 1.)); ok &= rs.random(len(x)) < keep
-    bl = [o['poly'].buffer(1.3) for o in c.lB.near(box(*s.b))]
-    if bl: u = unary_union(bl); shapely.prepare(u); ok &= ~shapely.contains_xy(u, x, y)
-    ok &= ~(dr < 2.0); near = np.array([bool(w.line.distance(Point(p, q)) < (w.width / 2 + .9 if w.kind == 'road' else 3.0)) if (w := min(c.lW.near(Point(p, q), 9), key=lambda w: w.line.distance(Point(p, q)) - w.width / 2 + 99 * (w.kind == 'foot'), default=None)) is not None and w.kind != 'foot' else False for p, q in zip(x, y)]) if len(x) < 9000 else dr < 4; ok &= ~near
-    x, y, h, dp = x[ok], y[ok], h[ok], dp[ok]; P = np.c_[x, y]
+    W = [w for w in c.lW.near(box(*s.b).buffer(270)) if w.kind != 'foot']; dr = dist_to(np.c_[x, y], unary_union([w.line for w in W])) if W else np.full(len(x), 999.)
+    # woods far from any road and the inside of a wood are thinned out, with wider crowns
+    keep = np.interp(dr, (30, 60, 130, 260), (1., .55, .24, .12)) * np.where(dr < 30, 1., np.interp(dp, (9, 16, 30), (1., .7, .45))); ok = rs.random(len(x)) < keep
+    lab = s.label(np.c_[x, y]); ok &= ~np.isin(lab, (ASPH, GRAVEL, DIRT, BALLAST, KERB, WALK, PLAZA, CONCRETE, PITCH, PATH)) & (dr >= 2.)
+    for u in ([o['poly'].buffer(1.3) for o in c.lB.near(box(*s.b))], [w.line.buffer(w.width / 2 + .9 if w.kind == 'road' else 3.) for w in W if w.line.distance(box(*s.b)) < 12]):
+        if u: u = unary_union(u); shapely.prepare(u); ok &= ~shapely.contains_xy(u, x, y)
+    x, y, h, dp, keep = x[ok], y[ok], h[ok], dp[ok], keep[ok]; P = np.c_[x, y]
     if not len(x): return
     z = s.tin.at(P, c); con = tint(c, P)['conifer']; urb = shapely.contains_xy(c.urban, x, y); wood = dp > 8; q = rs.random(len(x)); sp = np.zeros(len(x), int); idx = {k: i for i, k in enumerate(SPECIES)}
     pick = lambda tab: np.searchsorted(np.cumsum([w for _, w in tab]) / sum(w for _, w in tab), q, side='right').clip(0, len(tab) - 1); arr = lambda tab: np.array([idx[k] for k, _ in tab])
     def use(mask, tab): sp[mask] = arr(tab)[pick(tab)][mask]
     use(np.ones(len(x), bool), [('birch', 5), ('poplar', 3), ('maple', 2.2)]); use(wood, [('birch', 5.5), ('poplar', 3.6), ('maple', .8), ('spruce', .6)]); use(wood & (con > .35), [('spruce', 5), ('pine', 3), ('birch', 2)]); use(wood & (con > .65), [('pine', 5), ('spruce', 4), ('birch', .6)]); use(urb, [('poplar', 4), ('birch', 2.6), ('maple', 2.4), ('spruce', .5), ('apple', .6)]); low = h < 5.2; use(low, [('maple', 3), ('apple', 4), ('birch', 1.4), ('shrub', 1.6), ('spruce', .4)]); use(h < 2.8, [('shrub', 7), ('apple', 2)])
-    HM = np.array([TREE_H[k] for k in SPECIES]); RM = np.array([TREE_R[k] for k in SPECIES]); sc = np.clip(h / HM[sp], .42, 1.65); wd = sc * rs.uniform(.86, 1.16, len(sc)); yaw = rs.integers(0, 64, len(sc)) / 64 * 2 * np.pi
+    HM = np.array([TREE_H[k] for k in SPECIES]); RM = np.array([TREE_R[k] for k in SPECIES]); sc = np.clip(h / HM[sp], .42, 1.65); wd = sc * rs.uniform(.9, 1.22, len(sc)) * np.interp(keep, (.05, .12, .3, .6, 1.), (1.8, 1.6, 1.4, 1.2, 1.)) * np.where(wood, 1.08, 1.); yaw = rs.integers(0, 64, len(sc)) / 64 * 2 * np.pi
     s.T = dict(x=x, y=y, z=z - .12, sp=sp, sc=sc, wd=wd, yaw=yaw, size=np.maximum(HM, 2 * RM)[sp] * 1.06)
-    big = (h > 4.5) & (dp < 30)
-    for i in np.nonzero(big)[0]: s.posts.append((x[i], y[i], z[i], .10 + .012 * h[i], 5.))
+    for i in np.nonzero((h > 4.5) & (dp < 30))[0]: s.posts.append((x[i], y[i], z[i], .10 + .012 * h[i], 5.))
 
 
 def buffer(x, y, z, yaw, wd, sc, o, custom=None):

@@ -1,7 +1,8 @@
 """Building table: what every footprint is (type, floors, roof, colours).
 
-Sources, strongest first: OSM tags, hand-checked list below, storeys measured from shadows (data/survey_raw.json), typical
-development of each neighbourhood. Everything random is seeded with the OSM id, so a rebuild gives the same city.
+Sources, strongest first: buildings looked up by eye (data/checked.json, data/traced.json), OSM tags, storeys measured from
+shadows (data/survey_raw.json), typical development of each neighbourhood. Everything random is seeded with the OSM id, so a
+rebuild gives the same city.
 """
 import collections, random
 from shapely.strtree import STRtree
@@ -9,17 +10,9 @@ import footprints
 from footprints import obb
 from geo import *
 
-# hand-checked against imagery and photographs (key: OSM id)
+HERE = os.path.dirname(os.path.abspath(__file__))
+CHECKED = {int(k): v for k, v in json.load(open(HERE + '/data/checked.json')).items()}      # looked up by eye on imagery and photographs: type, storeys, roof, colours
 SPECIAL = {148929667: 'dk'}
-OVERRIDE = {                                                 # OSM id: (kind, floors)
-    305933596: ('mall', 2), 312561017: ('mall', 2), 130008765: ('mall', 2), 130008766: ('mall', 2), 130004534: ('mall', 2), 101326999: ('mall', 2), 1998399: ('flats', 9),
-    132699917: ('mall', 1), 1523754913: ('shop', 2), 96390210: ('public', 2), 318341133: ('public', 2), 318341267: ('public', 3), 149093197: ('public', 3), 543183764: ('industrial', 2),
-    149362028: ('school', 3), 149362068: ('mall', 2), 149360014: ('public', 3), 149361994: ('public', 2), 149362007: ('shop', 2), 619066809: ('seminary', 3), 149362078: ('public', 3),
-    401914433: ('public', 2), 403007451: ('mall', 1), 148929660: ('mall', 1), 829102557: ('mall', 1), 410195349: ('industrial', 2), 195122891: ('public', 3), 195122926: ('public', 2),
-    195122871: ('public', 2), 566871511: ('kinder', 2), 585638387: ('kinder', 2), 195122869: ('kinder', 2), 195122939: ('public', 2), 195122920: ('hospital', 3), 195122885: ('flats', 5),
-    179580944: ('dk2', 2), 195122917: ('shop', 2), 179580910: ('public', 2), 206346451: ('flats', 5), 951434655: ('flats', 5), 195122919: ('flats', 5), 437410811: ('flats', 5),
-    195122913: ('flats', 5), 179580932: ('flats', 4), 195122914: ('flats', 5), 195122923: ('flats', 5), 195122889: ('flats', 5), 195122883: ('shop', 1), 1265054630: ('mall', 1)}
-RIBBED = {951434655, 437410811, 195122913, 195122914, 195122923, 225279167, 195122903, 195122901}      # panel houses with ribbed roof slabs
 NB = (87.2810, 53.7743, 87.2996, 53.7900)                    # Novobaidaevsky microdistrict: 9-storey panel slabs
 PRIVATE_ROOF = [('slate', .30), ('grey', .13), ('green', .13), ('red', .13), ('blue', .11), ('brown', .20)]
 
@@ -51,13 +44,13 @@ def areas():
 
 
 def load(verbose=False):
-    B = footprints.load(); S = json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/data/survey_raw.json')); A = areas()
+    B = footprints.load(); S = json.load(open(HERE + '/data/survey_raw.json')); A = areas()
     U = {k: unary_union([p for p, t, i in A.get(k, [])]).buffer(3) for k in ('industrial', 'garages', 'allotments', 'kindergarten', 'school', 'hospital', 'substation')}
     for g in U.values(): shapely.prepare(g)
     out = []
     for i, g, t in B:
-        r = S.get(str(i))
-        if r and r.get('absent') and i not in OVERRIDE: continue
+        r = S.get(str(i)); chk = t.get('traced') or CHECKED.get(i) or {}
+        if r and r.get('absent') and not chk: continue
         if r and r.get('absent'): r = None
         L, W, a = obb(g); c = g.centroid; lo, la = inv(c.x, c.y); area = g.area; b = t.get('building'); nb = NB[0] < lo < NB[2] and NB[1] < la < NB[3]
         rng = random.Random(i); inn = lambda k: U[k].contains(c)
@@ -94,17 +87,17 @@ def load(verbose=False):
             if b in ('house', 'detached', 'residential') or addr: kind = 'house' if area > 24 else 'shed'
             elif area < 42: kind = 'shed'
             else: kind = 'small'                                     # settled below: next to flats it is a substation or kiosk, else a house
-        if i in OVERRIDE: kind, f = OVERRIDE[i][0], OVERRIDE[i][1] or f
-        out.append(dict(id=i, poly=g, thick=thick, long=big_l, lv=lv, tags=t, kind=kind, floors=f, area=area, L=L, W=W, ang=a, half=half, roofc=roofc, nb=nb, x=c.x, y=c.y, seed=rng.randrange(1 << 30), name=name, zone=(r or {}).get('zone')))
+        kind, f = chk.get('kind', kind), chk.get('floors', f)
+        out.append(dict(id=i, chk=chk, poly=g, thick=thick, long=big_l, lv=lv, tags=t, kind=kind, floors=f, area=area, L=L, W=W, ang=a, half=half, roofc=roofc, nb=nb, x=c.x, y=c.y, seed=rng.randrange(1 << 30), name=name, zone=(r or {}).get('zone')))
     fl = [o for o in out if o['kind'] == 'flats']; tr = STRtree([o['poly'] for o in fl]); allt = STRtree([o['poly'] for o in out])
     for o in out:
         if o['kind'] == 'small': o['kind'] = 'service' if len(tr.query(o['poly'], predicate='dwithin', distance=45)) >= 2 else ('house' if not U['allotments'].contains(Point(o['x'], o['y'])) and o['area'] > 48 else 'cottage')
         if o['kind'] == 'house' and U['allotments'].contains(Point(o['x'], o['y'])): o['kind'] = 'cottage'
     # houses built to one design have one height: let the copies vote
     for o in fl:
-        same = [q for q in fl if abs(q['area'] - o['area']) < .02 * o['area'] and abs(q['L'] - o['L']) < 1.2 and abs(q['W'] - o['W']) < .8 and np.hypot(q['x'] - o['x'], q['y'] - o['y']) < 1500 and not q['lv'] and q['id'] not in OVERRIDE]
+        same = [q for q in fl if abs(q['area'] - o['area']) < .02 * o['area'] and abs(q['L'] - o['L']) < 1.2 and abs(q['W'] - o['W']) < .8 and np.hypot(q['x'] - o['x'], q['y'] - o['y']) < 1500 and not q['lv'] and not q['chk']]
         v = [q['floors'] for q in same if q['floors']]
-        if o['lv'] or o['id'] in OVERRIDE or len(v) < 3: continue
+        if o['lv'] or o['chk'] or len(v) < 3: continue
         o['vote'] = collections.Counter(v).most_common(1)[0][0]
     for o in fl: o['floors'] = o.get('vote') or o['floors']; o['abash'] = 87.3655 < inv(o['x'], o['y'])[0] < 87.3790 and 53.7970 < inv(o['x'], o['y'])[1] < 53.8060
     # storeys that the shadows could not tell: follow the neighbours of similar plan
@@ -130,14 +123,20 @@ def pick(rng, table):
     return table[-1][0]
 
 
+def checked_block(o, rng):
+    """structural style of an apartment block with known storeys and roof; blocks of one design in one quarter look alike"""
+    f, r = o['floors'], o['chk'].get('roof'); same = random.Random(f"{round(o['L'] / 4)} {round(o['W'] / 1.5)} {o['x'] // 400:.0f} {o['y'] // 400:.0f}").random()
+    o['style'] = 'panel9' if f > 5 else ('panel5' if r in ('ribbed', 'flat') or same < .25 else 'brick5') if f == 5 or r != 'hip' else 'stalin' if f > 2 else 'plaster2'
+
+
 def finish(o):
     """floors, structural style, roof type and colours"""
     rng = random.Random(o['seed'] ^ 0x5bd1); k, f, W, L = o['kind'], o['floors'], o['W'], o['L']; o['roof'], o['style'] = 'flat', k; pitched = o['half'] > 1.2; west = o['zone'] == 'W'
     if k == 'flats':
-        if o.get('abash') and not o['lv'] and o['id'] not in RIBBED and f > 5: f = o['floors'] = 5
-        if o.get('abash') and o['id'] not in RIBBED and (W > 24 or L < 45 or (abs(L - 53) < 2.5 and W > 13)) and f in (3, 4, 5) and W > 12.6:       # 1950s ensembles round the Pushkin street alley
+        if o['chk']: checked_block(o, rng)
+        elif o.get('abash') and (W > 24 or L < 45 or (abs(L - 53) < 2.5 and W > 13)) and f in (3, 4, 5) and W > 12.6:       # 1950s ensembles round the Pushkin street alley
             o['style'], o['roof'] = 'stalin', 'hip'; o['floors'] = min(f, 4) if not o['lv'] else f
-        elif o.get('abash') and o['id'] not in RIBBED and f == 5 and abs(L - 72) < 2.5: o['style'], o['roof'] = 'brick5', 'hip'
+        elif o.get('abash') and f == 5 and abs(L - 72) < 2.5: o['style'], o['roof'] = 'brick5', 'hip'
         elif f >= 9: o['style'] = 'panel9'; o['floors'] = f
         elif f >= 4:
             if W > 14.8 and L < 45 and not west and f <= 5 and pitched: o['style'], o['roof'], o['floors'] = 'stalin', 'hip', 4
@@ -147,7 +146,6 @@ def finish(o):
         cols = {'panel9': [('white', 5), ('grey', 3), ('sand', 2), ('blue', 1), ('mint', .6)], 'panel5': [('grey', 5), ('white', 2.4), ('sand', 2)], 'brick5': [('silicate', 6), ('redbrick', 2)],
                 'stalin': [('ochre', 4), ('pink', 2), ('cream', 3), ('mint', 1), ('grey', 1)], 'plaster2': [('ochre', 5), ('pink', 3), ('cream', 3), ('green', 1), ('blue', .8), ('white', 1)]}[o['style']]
         o['color'] = pick(rng, cols)
-        if o['id'] in RIBBED: o['roof'] = 'ribbed'
         o['roofcol'] = {'plaster2': 'slate', 'stalin': 'slate'}.get(o['style'], 'grey') if o['roof'] != 'flat' else 'bitumen'
         if o['roof'] != 'flat' and o['roofc'] in ('red', 'blue', 'green', 'brown'): o['roofcol'] = o['roofc']
     elif k in ('house', 'cottage'):
@@ -171,7 +169,10 @@ def finish(o):
     elif k == 'dk2': o['color'] = 'ochre'; o['roofcol'] = 'brown'; o['roof'] = 'hip'
     elif k == 'industrial': o['floors'] = 1 if o['area'] < 500 or (f or 1) < 2 else 2; o['color'] = pick(rng, [('concrete', 4), ('silicate', 2), ('redbrick', 2), ('steelblue', 1), ('steelgrey', 2)]); o['roofcol'] = 'bitumen'; o['roof'] = 'gable_low' if pitched or rng.random() < .3 else 'flat'
     else: o['floors'] = f or 2; o['color'] = 'white'; o['roofcol'] = 'bitumen'
-    if o['roof'] in ('hip', 'gable_low') and o['roofcol'] in ('bitumen',): o['roofcol'] = o['roofc'] or 'slate'
+    q = o['chk'] if k not in ('house', 'cottage', 'shed') else {}; o['roof'], o['floors'] = q.get('roof', o['roof']), q.get('floors', o['floors'])
+    if o['roof'] in ('hip', 'gable_low') and (q or o['roofcol'] == 'bitumen'): o['roofcol'] = (o['roofc'] if not q else None) or 'slate'
+    if o['roof'] in ('flat', 'ribbed') and k != 'garage': o['roofcol'] = 'bitumen'
+    o['roofcol'], o['color'], o['h'] = q.get('roofcol', o['roofcol']), q.get('color', o['color']), q.get('h')
 
 
 if __name__ == '__main__':

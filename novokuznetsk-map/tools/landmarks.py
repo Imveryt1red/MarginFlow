@@ -1,9 +1,9 @@
-"""Hand-made models of the best known buildings: the cathedral, the palace of culture, churches, chimneys, the water tower.
+"""Hand-made models of the best known buildings: the cathedral, the palaces of culture, churches, the mosque, chimneys, a mine headframe.
 
 Proportions were taken from photographs and vertical imagery; every model stands on its real footprint.
 """
 from houses import *
-import houses
+import footprints, houses
 
 GOLD, BLUE, WINE, WHITE, DARKDOME = (236, 176, 72), (44, 74, 148), (112, 26, 34), (238, 236, 232), (74, 80, 86)
 SHINE = 16                                                                 # flag of the city shader: polished metal
@@ -245,11 +245,37 @@ def cube_church(s):
     lantern(M, A(0, 0), zf + 9.6, 3.5, 4.4, 3.9, A.v, DARKDOME, tr, 12, HELM, 3.0); p = A(7.4, 0); lathe(M, p, [(lo, 3.4), (zf + 6.4, 3.4)], col, 'plaster', 14, a0=-np.pi / 2, a1=np.pi / 2); lathe(M, p, [(zf + 6.4, 3.7), (zf + 7.6, 3.2), (zf + 8.6, 2.0), (zf + 9.0, .05)], (84, 88, 94, 20), 'seam', 14, a0=-np.pi / 2, a1=np.pi / 2); s.parts.append((Point(p).buffer(3.4, quad_segs=3), zf + 6.4)); q = A(-7.6, 0); M.wall(q + A.v * 1.3 - A.u * .05, q - A.v * 1.3 - A.u * .05, zf, zf + 3.2, (92, 58, 40), mat=MAT['wood'], op=OPEN['door'][0], fl=4); porch(M, s, q, -A.u, float(s.c.z(*(q - A.u * 3))), zf, 4., 2.4, 'roof'); s.top = zf + 8.6
 
 
+def crescent(M, c, z, R, d):
+    """gilded crescent on a short rod, standing in the plane of d"""
+    d = np.asarray(d, float); t = np.radians(np.linspace(-50, 230, 15)); M.tube([(*c, z - .1), (*c, z + R * .5)], .05, GOLD, 5, MAT['plainpaint'], fl=SHINE); M.tube([(*(np.asarray(c) + d * R * np.cos(x + .5)), z + R * 1.4 - R * np.sin(x + .5)) for x in t], np.maximum(R * .24 * np.sin(np.linspace(0, np.pi, 15)), .02), GOLD, 6, MAT['plainpaint'], fl=SHINE)
+
+
+def mosque(s):
+    """mosque "Chulpan", once a cinema: a long hall under a silver barrel roof, low wings, a foyer and two minarets with blue caps"""
+    M = s.M; A = Ax(s.poly.centroid.coords[0], np.radians(-58.8)); zf, lo = s.mid + .6, s.lo - .6; mint, tr, silver, blue = (190, 220, 210, 30), (240, 240, 236), (206, 212, 216, 20), (52, 104, 182, 10); s.parts = []
+    for g, H, bay, rows in ((A.rect(-9.6, 3., 5.3, 14.4), 4.8, 3.1, ((.16, .80, 'arch'),)), (A.rect(-9.6, 3., -14.4, -5.3), 4.8, 3.1, ((.16, .80, 'arch'),)), (A.rect(5.7, 14.9, -8.6, 8.7), 4.2, 2.9, ((.14, .82, 'arch'),)), (A.rect(-14.2, 5.8, -5.4, 5.4), 8.6, 3.4, ((.68, .92, 'arch'),))):
+        c = np.array(shapely.geometry.polygon.orient(g, 1.).exterior.coords); [arcade(M, a, b, zf, zf + H, mint, tr, lo, bay=bay, rows=rows, piers=False) for a, b in zip(c[:-1], c[1:])]; s.parts.append((g, zf + H))
+        if H < 8: M.poly(g.buffer(-.25, join_style='mitre'), zf + H - .3, (150, 150, 148, 90) if H < 4.5 else (206, 208, 206, 60), mat=MAT['bitumen']); eaves(M, g.buffer(.12, join_style='mitre'), zf + H + .1, tr, .4, g)
+    t = np.linspace(0, np.pi, 13); b, h, z = 5.85, 2.9, zf + 8.5; Q = lambda a, x: (*A(a, b * np.cos(x)), z + h * np.sin(x)); N = lambda x: np.array([*(A.v * np.cos(x) * h), b * np.sin(x)]) / np.hypot(np.cos(x) * h, b * np.sin(x))
+    for x0, x1 in zip(t[:-1], t[1:]): M.add([Q(-14.6, x0), Q(6.2, x0), Q(6.2, x1), Q(-14.6, x1)][::-1], np.array([N(x0), N(x0), N(x1), N(x1)])[::-1], silver, None, [[-14.6, x1 * 4.4], [6.2, x1 * 4.4], [6.2, x0 * 4.4], [-14.6, x0 * 4.4]], (MAT['seam'], 0, 0, 0))
+    for a, sg in ((6.0, 1), (-14.4, -1)):                                  # half-round gables with a window
+        P = np.array([Q(a, x) for x in t]); n = np.array([*(A.u * sg), 0]); M.add(P, n, mint, None, np.c_[b * np.cos(t), h * np.sin(t)], (MAT['plaster'], 0, 0, 0), [[0, i, i + 1] if sg > 0 else [0, i + 1, i] for i in range(1, 12)]); M.tube([q + n * .1 for q in P], .16, tr, 5, MAT['plainpaint']); half_round(M, A(a + sg * .05, 0), A.v * sg, A.u * sg, z + .35, 1.7, tr)
+    for sg in (1, -1):                                                     # minarets
+        c = A(4.4, 7. * sg); lathe(M, c, [(lo, 1.5), (zf + 4.6, 1.42), (zf + 11.6, 1.2), (zf + 12.1, 1.75), (zf + 12.3, 1.75)], mint, 'plaster', 20); lathe(M, c, [(zf + 12.3, 1.75), (zf + 13.1, 1.75), (zf + 13.1, 1.62), (zf + 12.35, 1.62), (zf + 12.32, .9)], tr, 'plainpaint', 20, flat=True); drum(M, c, .98, zf + 12.3, zf + 15.6, 8, (.12, .80), tr, (*WHITE, 20), frames=False, op='arch')
+        ring(M, c, 1.42, zf + 5., tr, .25, .12); ring(M, c, 1.3, zf + 9., tr, .2, .1); lathe(M, c, [(zf + 15.4, .95), (zf + 15.5, 1.95), (zf + 15.8, 1.86), (zf + 17.2, 1.02), (zf + 18.6, .42), (zf + 19.6, .06)], blue, 'seam', 20); crescent(M, c, zf + 19.6, .42, A.v)
+    p = A(14.9, 0); M.wall(p - A.v * 1.6 + A.u * .05, p + A.v * 1.6 + A.u * .05, zf, zf + 3., (92, 58, 40), mat=MAT['wood'], op=OPEN['door'][0], fl=4); porch(M, s, p, A.u, float(s.c.z(*(p + A.u * 3))), zf, 4.6, 2.6, 'roof'); s.top = zf + 8.6
+
+
 # ------------------------------------------------------------------ things that are single points on the map
+# chimneys that OpenStreetMap lacks: x, z of the map, height by the length of the shadow, radii, painted bands
+STACKS = [(-196.5, 117.5, 45., 2.5, 1.5, 0), (-222.5, 157., 45., 2.5, 1.5, 0), (-2565., 1118., 34., .75, .55, 0), (-2564., 1099.5, 20., .55, .42, 0), (-1257., 533., 36., 1.2, .9, 0)]
+HEADFRAME = 1730., -1610.5, -20.                                           # mine shaft in the north: x, z, direction of the struts
+
+
 def stack(M, hit, c, z, H, r0, r1, bands, frame_=False):
     """factory chimney, red and white at the top"""
     n = 9; h = np.linspace(0, H, n + 1); R = r0 + (r1 - r0) * (h / H) ** .8
-    for i in range(n): lathe(M, c, [(z + h[i] - (i == 0) * 1.5, R[i]), (z + h[i + 1], R[i + 1])], ((176, 62, 46, 70) if (n - 1 - i) % 2 == 0 else (232, 228, 222, 90)) if i >= n - bands else (196, 190, 182, 110), 'concrete' if not frame_ else 'plainpaint', 22)
+    for i in range(n): lathe(M, c, [(z + h[i] - (i == 0) * 1.5, R[i]), (z + h[i + 1], R[i + 1])], ((176, 62, 46, 70) if (n - 1 - i) % 2 == 0 else (232, 228, 222, 90)) if i >= n - bands else (196, 190, 182, 110) if r0 > 2 or frame_ else (134, 122, 112, 160), 'concrete' if not frame_ and r0 > 2 else 'plainpaint', 22)
     lathe(M, c, [(z + H, r1 + .15), (z + H + .5, r1 + .15), (z + H + .5, r1 - .3), (z + H - 3, r1 - .3)], (60, 56, 54), 'concrete', 22, flat=True)
     if frame_:                                                             # steel stack inside a lattice tower
         for k in range(4):
@@ -270,13 +296,49 @@ def tank(M, hit, c, z, a):
     hit.box(c, d, 8.2, 4.4, z - .6, z + .55); hit.box(c, d, 6.0, 3.0, z + .5, z + 2.6)
 
 
+def headframe(M, hit, c, z, a):
+    """headframe of a mine: a clad tower, inclined struts, two winding wheels on top"""
+    A = Ax(c, np.radians(a)); st = (116, 108, 102, 90); mt = MAT['metal']; M.box(c, A.u, 8.4, 8.4, z - 1.5, z + 25, (142, 112, 92, 150), MAT['corrugated']); hit.box(c, A.u, 8.4, 8.4, z - 1.5, z + 25)
+    for sg in (1, -1):
+        M.tube([(*A(1., sg * 3.2), z + 34), (*A(15., sg * 4.8), z - .6)], .42, st, 6, mt); hit.posts.append((*A(15., sg * 4.8), z, .6, 3.))
+        for x in (-3.4, 2.6): M.tube([(*A(x, sg * 3.2), z + 24.5), (*A(x * .7, sg * 3.), z + 34)], .26, st, 5, mt)
+        M.tube([(*A(-3.4, sg * 3.2), z + 25), (*A(1.8, sg * 3.), z + 33.8)], .14, st, 4, mt); w = np.linspace(0, 2 * np.pi, 21); y = sg * 1.3; M.tube([(*A(2.3 * np.cos(t), y), z + 36.4 + 2.3 * np.sin(t)) for t in w], .16, st, 4, mt)
+        for t in np.arange(4) * np.pi / 4: M.tube([(*A(2.3 * np.cos(t), y), z + 36.4 + 2.3 * np.sin(t)), (*A(-2.3 * np.cos(t), y), z + 36.4 - 2.3 * np.sin(t))], .06, st, 3, mt)
+    for t in (.25, .5, .75): p, q = (np.array([*A(1. + 14 * t, y * (3.2 + 1.6 * t)), z + 34 - 34.6 * t]) for y in (1, -1)); M.tube([p, q], .2, st, 4, mt)
+    M.box(c, A.u, 7.6, 7.4, z + 33.6, z + 34, st, mt, faces='fblrtu'); M.box(c, A.u, 1.2, 4.4, z + 36.1, z + 36.7, st, mt, faces='fblrtu')
+
+
+def gallery(c, M, hit, a, b, w, h):
+    """closed conveyor gallery on trestles; h = height of its floor above the ground at both ends"""
+    a, b = np.asarray(a, float), np.asarray(b, float); L = np.hypot(*(b - a)); d = (b - a) / L; n = np.array([d[1], -d[0]]) * w / 2; za, zb = float(c.z(*a)) + h[0], float(c.z(*b)) + h[1]; zz = lambda t: za + (zb - za) * t; H = 3.; col, rc, st = (176, 184, 190, 110), (206, 212, 216, 90), (128, 122, 116, 120); mt = MAT['corrugated']; k = max(2, int(L / 15)); W = c.lW.near(LineString([a, b]), 6)
+    for i in range(k):
+        t0, t1 = i / k, (i + 1) / k; p, q = a + (b - a) * t0, a + (b - a) * t1; z0, z1 = zz(t0), zz(t1); s0, s1 = t0 * L, t1 * L
+        for m, e, f, y, x in ((n, p, q, z0, z1), (-n, q, p, z1, z0)): M.quad((*(e + m), y), (*(f + m), x), (*(f + m), x + H), (*(e + m), y + H), col, (0, 0, max(1, round(L / k / 4)), 1), (s0, 0, s1, H), mat=mt, op=OPEN['ind'][0] if i % 2 else 0, seed=i)
+        M.quad((*(p + n * 1.05), z0 + H), (*(q + n * 1.05), z1 + H), (*(q - n * 1.05), z1 + H), (*(p - n * 1.05), z0 + H), rc, uv2=(s0, 0, s1, w), mat=mt); M.quad((*(p - n), z0), (*(q - n), z1), (*(q + n), z1), (*(p + n), z0), st, mat=MAT['concrete'])
+    for e, y, sg in ((a, za, -1), (b, zb, 1)): M.wall(*((e - n, e + n) if sg < 0 else (e + n, e - n)), y, y + H, col, mat=mt)
+    for t in np.linspace(0, 1, max(2, int(round(L / 20)) + 1)):
+        p = a + (b - a) * min(max(t, .03), .97); y = zz(t); g = float(c.z(*p))
+        if any(q.line.distance(Point(p)) < (q.width / 2 if q.kind == 'road' else 2.2) + w / 2 + 1.2 for q in W if q.kind != 'foot') or y - g < 2.5: continue
+        F = [p + n * 1.15, p - n * 1.15]
+        for f, u in zip(F, (p + n * .8, p - n * .8)): M.tube([(*f, float(c.z(*f)) - .5), (*u, y)], .24, st, 5, MAT['metal']); hit.posts.append((*f, float(c.z(*f)), .35, 4.))
+        M.tube([(*F[0], g + .6), (*(p - n * .8), y - .3)], .09, st, 3, MAT['metal']); M.tube([(*F[1], g + .6), (*(p + n * .8), y - .3)], .09, st, 3, MAT['metal'])
+
+
 def extras(c, b, M, hit):
     """single objects of a chunk"""
     x0, y0, x1, y1 = b.bounds; ins = lambda x, y: x0 <= x < x1 and y0 <= y < y1
     for i, x, y, t in c.P[('man_made', 'chimney')]:
         if ins(x, y): stack(M, hit, (x, y), float(c.z(x, y)), *((100., 4.9, 2.7, 7) if i == 4628440689 else (48., 2.4, 2.1, 2, True)))
+    for x, z, *k in STACKS:
+        if ins(x, -z): stack(M, hit, (x, -z), float(c.z(x, -z)), *k)
+    x, z, a = HEADFRAME
+    if ins(x, -z): headframe(M, hit, (x, -z), float(c.z(x, -z)), a)
+    if not hasattr(c, 'galleries'): c.galleries = footprints.traced()[2]
+    for q in c.galleries:
+        (x, z), (x2, z2) = q['axis']
+        if ins((x + x2) / 2, -(z + z2) / 2): gallery(c, M, hit, (x, -z), (x2, -z2), q['w'], q['h'])
     for i, x, y, t in c.P[('tourism', 'attraction')]:
         if t.get('name') == 'T-34' and ins(x, y): tank(M, hit, (x - 1., y), float(c.z(x - 1., y)), np.radians(97))
 
 
-houses.LAND.update({619066812: cathedral, 148929667: palace, 179580944: palace2, 619066809: seminary, 403048750: warrior, 478502006: stone_church, 403001286: sofrony, 619086596: cube_church})
+houses.LAND.update({619066812: cathedral, 148929667: palace, 179580944: palace2, 619066809: seminary, 403048750: warrior, 478502006: stone_church, 403001286: sofrony, 619086596: cube_church, 303424225: mosque})

@@ -53,7 +53,7 @@ godot --headless --path . --import
 
 | Команда | Что проверяет |
 |---|---|
-| `python build_all.py ...` | в конце сам пишет, что стоит на проезжей части и где остаётся меньше 2,7 м |
+| `python build_all.py ...` | в конце сам пишет, что стоит на проезжей части или на рельсах и где остаётся меньше 2,7 м |
 | `godot --headless --fixed-fps 60 --path . --script tools/godot/test_lights.gd` | фазы, направления и сигналы всех светофоров |
 | `godot --headless --fixed-fps 60 --path . --script tools/godot/test_drive.gd -- 11 240 -2500,1870` | автопилот едет 240 секунд от точки (x, z): толчки, застревания, провалы |
 | `godot --path . --script tools/godot/view.gd -- снимок "x,h,z,tx,th,tz;час"` | снимок карты с любой точки |
@@ -69,3 +69,14 @@ godot --headless --path . --import
 | `props.py`, `models.py`, `yards.py`, `lights.py` | фонари, знаки, деревья, машины, заборы, светофоры |
 | `chunk.py`, `collide.py`, `build_all.py`, `data.py`, `far.py` | сборка участков, столкновения, таблицы, дальний план |
 | `data/survey_raw.json` | этажность по длине теней, измеренная на снимках |
+| `data/checked.json` | 621 здание, проверенное по снимкам: вид, этажность, крыша, цвет (ключ: номер в OpenStreetMap) |
+| `data/traced.json` | обмеренные по снимкам контуры, галереи и список снесённых зданий (координаты готовой карты) |
+
+## Как поправить отдельное здание
+
+- Номер здания виден в адресе объекта на openstreetmap.org. Вид, этажность, крышу и цвет задайте строкой
+  в `data/checked.json`, свой контур в `data/traced.json`.
+- Объездной путь дороги задаётся таблицей `MOVED` в `network.py`, трубы и копёр списками `STACKS` и
+  `HEADFRAME` в `landmarks.py`.
+- Затем запустите `classify.py`, `plan.py`, `yards.py`, `poi.py` и пересоберите нужные участки:
+  `python -c "from chunk import *; c = prepare(City()); write(build(c, -5, 3), '$NK_WORK/pack_all')"`.

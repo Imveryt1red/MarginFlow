@@ -1,7 +1,7 @@
 extends VehicleBody3D
 ## Простая машина для проверки карты. Перед - ось -Z. Стрелки или WASD, пробел - ручник.
 
-const GEARS: Array[float] = [3.6, 2.1, 1.4, 1.0, 0.8]
+const WHEELBASE := 2.44
 
 @export var engine_power := 62000.0      # Вт
 @export var max_force := 5200.0
@@ -48,7 +48,8 @@ func _physics_process(delta: float) -> void:
 	engine_force = -push * force
 	brake = back * 28.0
 	if absf(push) < 0.01 and back == 0.0: brake = 0.6 + a * 0.02
-	var lim := max_steer / (1.0 + a * a * 0.0060)
+	# на скорости руль поворачивается ровно настолько, насколько держат шины
+	var lim := minf(max_steer, atan(WHEELBASE * 10.5 / maxf(a * a, 1.0)))
 	steering = move_toward(steering, steer_input * lim, delta * (1.6 if absf(steer_input) > 0.01 else 2.6))
 	apply_central_force(-linear_velocity * linear_velocity.length() * 0.42)       # воздух
 	# сцепление зависит от покрытия под колёсами

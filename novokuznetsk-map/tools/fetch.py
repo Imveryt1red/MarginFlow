@@ -4,7 +4,8 @@
 
 OpenStreetMap      roads, footprints, names, rails, water       raw/osm/*.osm -> raw/osm.pkl, raw/district.json
 Copernicus DEM     terrain, 30 m                                raw/cop.tif   -> build/dsm10.npy
-Meta/WRI canopy    where trees stand and how tall they are      raw/chm_*.npy -> build/chm2.npy
+Meta/WRI canopy    height of the trees, first edition           raw/chm_*.npy -> build/chm2.npy (cleans the terrain)
+Meta/WRI canopy    height of the trees, second edition          raw/crown_*.npy -> build/crown2.npy (trees of the map)
 ESA WorldCover     forest, fields, built-up land, 10 m          raw/wcov.tif  -> build/wcov10.npy
 Sentinel-2         colour of the ground, summer and spring      raw/s2_*.npz
 """
@@ -22,6 +23,8 @@ DISTRICT = 2689255                                                         # OSM
 BOX = 87.235, 53.715, 87.465, 53.885                                       # west, south, east, north
 CANOPY = 'https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/alsgedi_global_v6_float/chm/%s.tif'
 STRIPS = dict(a=('121311300', 44018, 54800), b=('121311300', 54800, 65536), c=('121311302', 0, 5312))     # rows of the canopy tiles over the district
+CROWNS = 'https://dataforgood-fb-data.s3.amazonaws.com/forests/v2/global/dinov3_global_chm_v2_ml3/chm/%s.tif'
+STRIPS2 = dict(a=('1213113002', 11250, 22009), b=('1213113002', 22009, 32768), c=('1213113020', 0, 5312))
 COLUMN, WIDTH = 4427, 21438
 CANOPY_GRID = Affine(1.1943285669558463, 0, 9710955.40, 0, -1.1943285669558463, 7148407.61)
 SCENES = 'S2A_45UWV_20230506_0_L2A', 'S2B_45UWV_20240823_0_L2A'
@@ -60,12 +63,12 @@ def osm():
     pickle.dump((nodes, ways, rels), open(RAW + '/osm.pkl', 'wb')); print('osm', len(nodes), 'nodes', len(ways), 'ways', len(rels), 'relations', flush=True)
 
 
-def canopy(k):
-    f = RAW + f'/chm_{k}.npy'
+def canopy(a):
+    what, k = a; f = RAW + f'/{what}_{k}.npy'
     if os.path.exists(f): return
-    name, r0, r1 = STRIPS[k]
-    with rasterio.open('/vsicurl/' + CANOPY % name) as r: np.save(f, r.read(1, window=Window(COLUMN, r0, WIDTH, r1 - r0)))
-    print('canopy', k, flush=True)
+    url, strips = (CANOPY, STRIPS) if what == 'chm' else (CROWNS, STRIPS2); name, r0, r1 = strips[k]
+    with rasterio.open('/vsicurl/' + url % name) as r: np.save(f, r.read(1, window=Window(COLUMN, r0, WIDTH, r1 - r0)))
+    print(what, k, flush=True)
 
 
 def sentinel(a):
@@ -92,8 +95,8 @@ if __name__ == '__main__':
     osm()
     store('https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N53_00_E087_00_DEM/Copernicus_DSM_COG_10_N53_00_E087_00_DEM.tif', RAW + '/cop.tif')
     store('https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N51E087_Map.tif', RAW + '/wcov.tif')
-    with ProcessPoolExecutor(3) as ex: list(ex.map(canopy, STRIPS)); list(ex.map(sentinel, [(s, b) for s in SCENES for b in ('red', 'nir', 'green')]))
+    with ProcessPoolExecutor(3) as ex: list(ex.map(canopy, [(w, k) for w in ('chm', 'crown') for k in 'abc'])); list(ex.map(sentinel, [(s, b) for s in SCENES for b in ('red', 'nir', 'green')]))
     np.save(BUILD + '/dsm10.npy', warp(RAW + '/cop.tif', 10, Resampling.cubic))
     np.save(BUILD + '/wcov10.npy', warp(RAW + '/wcov.tif', 10, Resampling.nearest).astype(np.uint8))
-    np.save(BUILD + '/chm2.npy', warp(np.concatenate([np.load(RAW + f'/chm_{k}.npy') for k in 'abc']).astype(np.float32), RES, Resampling.average).astype(np.float16))
+    for what in ('chm', 'crown'): a = np.concatenate([np.load(RAW + f'/{what}_{k}.npy') for k in 'abc']).astype(np.float32); a[a > 60] = 0; np.save(BUILD + f'/{what}2.npy', warp(a, RES, Resampling.average).astype(np.float16))
     print('done in', round(time.time() - t), 's')
