@@ -84,6 +84,34 @@ class Mesh:
         if M is not None: P, N = P @ np.asarray(M).T, N @ np.asarray(M).T
         s.p.append(P + np.asarray(t, float)); s.n.append(N); s.c.append(np.concatenate(o.c)); s.u.append(np.concatenate(o.u)); s.v.append(np.concatenate(o.v)); s.k.append(np.concatenate(o.k)); s.i.append(np.concatenate(o.i) + s.m); s.m += o.m
 
+    def carve(s, k0, m, d, l, w, zt):
+        """cuts the inside of a gateway (axis d through m, half length l, half width w, below zt) out of everything added since part k0"""
+        d = np.asarray(d, float); n = np.array([-d[1], d[0]]); m = np.asarray(m, float); out = []
+        for k in range(k0, len(s.p)):
+            P = s.p[k]; q = P[:, :2] - m; a, b = q @ d, q @ n; D = np.stack([l - a, l + a, w - b, w + b, zt - P[:, 2]], 1)          # > 0 inside
+            if (D.max(0) <= 1e-6).any(): continue
+            o = s.off(k); I = s.i[k] - o; t = D[I]; hit = (t.max(1) > 1e-6).all(1)                                                # not completely behind one of the planes
+            if not hit.any(): continue
+            V = np.concatenate([P, s.n[k], s.c[k], s.u[k], s.v[k], s.k[k]], 1); s.i[k] = s.i[k][~hit]
+            for T in I[hit]:
+                poly, dist = V[T], D[T]
+                for h in range(5):
+                    e = dist[:, h]
+                    if (e <= 1e-6).all(): out.append(poly); poly = None; break
+                    if (e >= -1e-6).all(): continue
+                    A, B, dB = [], [], []
+                    for i in range(len(poly)):
+                        j = (i + 1) % len(poly); ei, ej = e[i], e[j]
+                        if ei <= 0: A.append(poly[i])
+                        if ei >= 0: B.append(poly[i]); dB.append(dist[i])
+                        if ei * ej < 0: f = ei / (ei - ej); x = poly[i] + (poly[j] - poly[i]) * f; A.append(x); B.append(x); dB.append(dist[i] + (dist[j] - dist[i]) * f)
+                    if len(A) > 2: out.append(np.array(A))
+                    if len(B) < 3: poly = None; break
+                    poly, dist = np.array(B), np.array(dB)
+        for q in out: s.add(q[:, :3], q[:, 3:6], q[:, 6:10], q[:, 10:12], q[:, 12:14], q[:, 14:18], [[0, i, i + 1] for i in range(1, len(q) - 1)])
+
+    def off(s, k): return sum(len(p) for p in s.p[:k])
+
     def arrays(s):
         if not s.m: return None
         return dict(p=np.concatenate(s.p), n=np.concatenate(s.n), c=np.concatenate(s.c), u=np.concatenate(s.u), v=np.concatenate(s.v), k=np.concatenate(s.k), i=np.concatenate(s.i))
@@ -131,11 +159,6 @@ def weld(A):
     return {**{k: A[k][f] for k in 'pncuvk'}, 'i': i}
 
 
-def pack_surface(A, origin, cols=True):
-    """arrays -> dictionary of packed arrays in Godot axes; triangles turned clockwise as Godot expects"""
-    p = godot(A['p'] - np.asarray(origin, float)); d = dict(v=f32(p, 1 / 512), n=f32(godot(A['n']), 1 / 256), i=np.ascontiguousarray(A['i'][:, [0, 2, 1]].astype(np.int32)).ravel())
-    d['c'] = f32(np.clip(np.round(A['c']), 0, 255) / 255.0)
-    if A.get('u') is not None and np.any(A['u']): d['u'] = f32(A['u'] * [1, 1], 1 / 1024)
-    if A.get('v') is not None and np.any(A['v']): d['w'] = f32(A['v'], 1 / 256)
-    if A.get('k') is not None: d['k'] = np.ascontiguousarray(np.clip(np.round(A['k']), 0, 255).astype(np.uint8)).ravel()
-    return d
+def ident(K):
+    """material, opening, seed and flags in one number: 24 bits fit a float exactly, and every renderer reads a float the same way"""
+    k = np.clip(np.round(K), 0, [31, 63, 255, 31]).astype(np.int64); return f32(k[:, 0] | k[:, 1] << 5 | k[:, 2] << 11 | k[:, 3] << 19)

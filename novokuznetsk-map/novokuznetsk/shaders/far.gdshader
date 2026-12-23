@@ -8,6 +8,10 @@ uniform vec3 season : source_color = vec3(1.0);
 varying flat float kind;
 varying flat float seed;
 
+// Compatibility отдаёт цвета текстур в sRGB и в нём же ждёт ALBEDO и EMISSION, остальные рендереры считают в линейном виде.
+vec3 lin(vec3 c, bool srgb) { return srgb ? c * (c * (c * 0.305306 + 0.682171) + 0.012523) : c; }
+vec3 enc(vec3 c, bool srgb) { return srgb ? max(1.055 * pow(max(c, vec3(0.0)), vec3(0.416667)) - 0.055, vec3(0.0)) : c; }
+
 void vertex() {
 	kind = COLOR.a;
 	seed = floor(dot(VERTEX.xz, vec2(0.13, 0.29)));
@@ -18,7 +22,7 @@ void fragment() {
 	SPECULAR = 0.2;
 	if (kind < 0.2) {
 		vec4 c = texture(atlas, UV);
-		ALBEDO = c.rgb * mix(vec3(1.0), season, c.a);
+		ALBEDO = enc(lin(c.rgb, OUTPUT_IS_SRGB) * mix(vec3(1.0), lin(season, OUTPUT_IS_SRGB), c.a), OUTPUT_IS_SRGB);
 		ROUGHNESS = mix(0.12, 0.95, c.a);
 		SPECULAR = mix(0.6, 0.15, c.a);
 	} else {
@@ -31,8 +35,8 @@ void fragment() {
 			vec2 cell = floor(UV2);
 			float h = fract(sin(dot(cell, vec2(12.9898, 78.233)) + seed) * 43758.5453);
 			c = mix(c, vec3(0.05, 0.065, 0.08), a * 0.8);
-			EMISSION = mix(vec3(1.0, 0.72, 0.42), vec3(0.95, 0.92, 0.80), step(0.6, fract(h * 37.0))) * a * night * mix(lit_windows, step(h, lit_windows), k) * 1.1;
+			EMISSION = enc(mix(vec3(1.0, 0.72, 0.42), vec3(0.95, 0.92, 0.80), step(0.6, fract(h * 37.0))) * a * night * mix(lit_windows, step(h, lit_windows), k) * 1.1, OUTPUT_IS_SRGB);
 		}
-		ALBEDO = c;
+		ALBEDO = enc(c, OUTPUT_IS_SRGB);
 	}
 }

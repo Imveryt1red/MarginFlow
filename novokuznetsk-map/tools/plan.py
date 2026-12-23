@@ -5,6 +5,7 @@ The ground (paths, porches) and the building meshes both read these plans, so do
 import random
 from shapely.strtree import STRtree
 from geo import *
+import conflicts
 
 BAY = {'panel9': 3.25, 'panel5': 3.2, 'brick5': 3.1, 'stalin': 3.3, 'plaster2': 3.0}
 SECTION = {'panel9': 7, 'panel5': 6, 'brick5': 6, 'stalin': 6, 'plaster2': 6}
@@ -117,12 +118,13 @@ def make(B, W):
         if o['kind'] == 'flats': flats(o, yt, yard, mt, main, oth)
         elif o['kind'] in ('kinder', 'school', 'hospital', 'public', 'shop', 'mall', 'dk', 'dk2', 'seminary', 'service'): public(o, at, allr, oth)
         else: o['plan'] = edges(o['poly'], oth); o['doors'] = []
+        conflicts.doors(o)
     return B
 
 
 if __name__ == '__main__':
     import network, collections, plan
-    B = pickle.load(open(BUILD + '/buildings.pkl', 'rb')); W = network.load(district().buffer(400)); plan.make(B, W)
+    B = pickle.load(open(BUILD + '/buildings.pkl', 'rb')); W = network.load(district().buffer(700)); fix = conflicts.clear(B, W); plan.make(B, W); pickle.dump(fix, open(BUILD + '/fixes.pkl', 'wb'))
     pickle.dump(B, open(BUILD + '/plans.pkl', 'wb')); F = [o for o in B if o['kind'] == 'flats']
     print('flats', len(F), 'doors', collections.Counter(len(o['doors']) for o in F)); print('ends per block', collections.Counter(sum(e.end for e in o['plan']) for o in F))
     for o in F[:6]: print(o['style'], o['floors'], round(o['L']), round(o['W']), [(e.side[0] + ('E' if e.end else 'P' if e.party else ''), e.bays) for e in o['plan']])

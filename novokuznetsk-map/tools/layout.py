@@ -6,6 +6,7 @@ import triangle as tri
 from city import *
 
 ASPH, GRAVEL, DIRT, BALLAST, KERB, WALK, PATH, PLAZA, CONCRETE, PITCH, SAND, GROUND = range(12)
+YARD = {619066812: 9.0, 403048750: .01}                      # paved yards round the churches: the footprint grown by so many metres
 KH = .15                                                      # kerb height
 M = 42.0                                                      # how far outside the chunk the geometry is still taken into account
 G = .01                                                       # everything snaps to 1 cm
@@ -43,7 +44,7 @@ def layers(c, q):
     buf = lambda w, d: shapely.buffer(seg(w), d, quad_segs=4)
     by = {s: U([buf(w, w.width / 2) for w in roads if w.surface == s]) for s in ('asphalt', 'gravel', 'dirt')}
     urban = c.urban.intersection(q) if c.urban.intersects(q) else EMPTY
-    park = U([p.intersection(q) for p, t, i in c.parking.near(q) if t.get('parking') not in ('underground', 'multi-storey')] + [p.intersection(q) for p, t, i in c.fuel.near(q)] + [p.intersection(q) for p, t, i in c.plaza.near(q) if t.get('surface') in ('asphalt',) and t['highway'] == 'service'])
+    park = U([p.intersection(q) for p, t, i in c.parking.near(q) if t.get('parking') not in ('underground', 'multi-storey')] + [p.intersection(q) for p, t, i in c.fuel.near(q)] + [o['poly'].buffer(5.5, join_style='mitre').intersection(q) for o in c.lB.near(q.buffer(8)) if o['kind'] == 'canopy' and o['area'] < 900] + [p.intersection(q) for p, t, i in c.plaza.near(q) if t.get('surface') in ('asphalt',) and t['highway'] == 'service'])
     A = U([by['asphalt'], park]); J = [(Point(j[1]), j) for j in c.lJ.near(q)]
     if J and not A.is_empty:                                 # rounded corners, junction by junction, so that medians between separate carriageways survive
         r = 6.0; add = []
@@ -79,7 +80,7 @@ def layers(c, q):
     S = sub(S, U([hard, ring, BU])); S = tidy(S, .8, .12)
     rail = [w for w in W if w.kind == 'rail' and not w.bridge]; tram = [w for w in W if w.kind == 'tram']
     T = U([buf(w, 2.4) for w in rail] + [buf(w, 1.75) for w in tram]); T = T.buffer(1.1, quad_segs=2).buffer(-1.1, quad_segs=2) if not T.is_empty else T; T = tidy(sub(T, U([hard, ring, S])), 1)
-    top = U([hard, ring, S, T]); plaza = tidy(sub(U([p.intersection(q) for p, t, i in c.plaza.near(q) if t['highway'] != 'service'] + [p.intersection(q) for p, t, i in c.platform.near(q)]), top)); top = U([top, plaza])
+    top = U([hard, ring, S, T]); plaza = tidy(sub(U([p.intersection(q) for p, t, i in c.plaza.near(q) if t['highway'] != 'service'] + [p.intersection(q) for p, t, i in c.platform.near(q)] + [o['poly'].buffer(YARD[o['id']], quad_segs=3).intersection(q) for o in c.lB.near(q.buffer(10)) if o['id'] in YARD]), top)); top = U([top, plaza])
     P = tidy(sub(P, top), .8); top = U([top, P])
     big = [o['poly'] for o in c.lB.near(q) if o['kind'] not in ('house', 'cottage', 'shed', 'garage', 'canopy', 'industrial')]
     BL = tidy(sub(sub(U(big).buffer(.95, join_style='mitre', mitre_limit=2), U(big)), top), .3) if big else EMPTY; top = U([top, BL])

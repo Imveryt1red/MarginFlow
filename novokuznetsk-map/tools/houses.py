@@ -4,6 +4,7 @@ from city import *
 from meshkit import *
 from plan import BAY, STOREY, BASE, ring
 from footprints import obb
+import conflicts
 
 COL = dict(white=(231, 229, 223), grey=(198, 198, 194), sand=(214, 202, 176), blue=(164, 186, 204), mint=(180, 205, 191), silicate=(240, 238, 231), redbrick=(236, 234, 232), yellowbrick=(233, 207, 150), ochre=(224, 193, 134), pink=(222, 178, 162), cream=(235, 223, 194),
            green=(136, 162, 128), logbrown=(206, 166, 122), loggrey=(180, 174, 164), logdark=(134, 104, 80), brown=(134, 94, 68), weathered=(196, 188, 176), lightblue=(168, 196, 214), concrete=(228, 225, 217), rust=(232, 226, 220), red=(182, 54, 46), yellow=(228, 184, 66), steelblue=(112, 138, 166), steelgrey=(164, 170, 174))
@@ -19,7 +20,7 @@ class Site:
     def __init__(s, c, o, M):
         s.c, s.o, s.M = c, o, M; s.rng = random.Random(o['seed'] ^ 0x3c6e); s.poly = o['poly']; s.ring = ring(s.poly); P = np.concatenate([s.ring, (s.ring + np.roll(s.ring, -1, 0)) / 2]); z = c.z(P[:, 0], P[:, 1])
         s.lo, s.hi, s.mid = float(z.min()), float(z.max()), float(np.percentile(z, 70)); s.seed = o['seed'] % 251; s.col = jit(s.rng, COL.get(o.get('color'), COL['white']), 5); s.wear = s.rng.uniform(30, 130)
-        s.rc = jit(s.rng, ROOF.get(o.get('roofcol'), ROOF['grey']), 8); s.top, s.steps, s.hollow = None, [], False      # wall top, porches, open below: read by the collision shapes
+        s.rc = jit(s.rng, ROOF.get(o.get('roofcol'), ROOF['grey']), 8); s.top, s.steps, s.hollow, s.gates, s.parts = None, [], False, [], None      # wall top, porches, open below: read by the collision shapes
 
     def tint(s, c, k=1.): return (*c[:3], s.wear * k)
 
@@ -401,20 +402,49 @@ def canopy(s):
     """petrol station roof on columns"""
     M, P = s.M, s.poly; c, u, L, W = frame(P); v = np.array([-u[1], u[0]]); z = s.hi + 4.8; s.hollow = True; M.poly(P, z + .7, (210, 208, 204), mat=MAT['metal']); M.poly(P, z, (236, 236, 236), up=False, mat=MAT['cassette'])
     for a, b in zip(s.ring, np.roll(s.ring, -1, 0)): M.wall(a, b, z, z + .7, (216, 60, 48) if s.seed % 2 else (60, 110, 180), mat=MAT['plainpaint'])
-    n = max(2, int(L // 7))
+    n = max(2, int(L // 7)); road = [w for w in s.c.lW.near(P) if w.kind == 'road']; put = []
     for i in range(n):
-        for k in ((-.25, .25) if W > 8 else (0,)): p = c + u * ((i + .5) / n - .5) * L + v * k * W; M.box(p, u, .4, .4, s.lo - .3, z, WHITE_, MAT['cassette'], faces='fblr'); M.box(p, u, 1.0, .6, s.lo - .2, s.hi + 1.75, (222, 222, 220), MAT['plainpaint']); s.steps.append((p, u, 1.0, .6, s.lo - .3, z))
+        for k in ((-.25, .25) if W > 8 else (0,)):
+            p = c + u * ((i + .5) / n - .5) * L + v * k * W
+            for w in road:                                                 # columns and pumps stand beside the lane
+                q = np.array(w.line.interpolate(w.line.project(Point(p))).coords[0]); r = p - q; l = np.hypot(*r); need = w.width / 2 + .9
+                if l < need: r = r / l if l > .05 else v; p = max((q + r * need, q - r * need), key=lambda g: min(P.exterior.distance(Point(g)), 1.2) * P.contains(Point(g)) - .1 * np.hypot(*(g - p)))
+            if not P.contains(Point(p)) or any(np.hypot(*(p - g)) < 2.4 for g in put) or any(w.line.distance(Point(p)) < w.width / 2 + .75 for w in road): continue
+            put.append(p); M.box(p, u, .4, .4, s.lo - .3, z, WHITE_, MAT['cassette'], faces='fblr'); M.box(p, u, 1.0, .6, s.lo - .2, s.hi + 1.75, (222, 222, 220), MAT['plainpaint']); s.steps.append((p, u, 1.0, .6, s.lo - .3, z))
 
 
 def watertower(s):
     M, P = s.M, s.poly; c = np.array(P.centroid.coords[0]); r = max(2.2, (P.area / np.pi) ** .5); a = np.linspace(0, 2 * np.pi, 15)[:-1]
-    M.tube([(*c, s.lo - .5), (*c, s.hi + 15)], [r * .72, r * .62], (232, 226, 220, 90), 14, MAT['redbrick']); M.tube([(*c, s.hi + 15), (*c, s.hi + 16), (*c, s.hi + 21)], [r * .62, r * 1.15, r * 1.15], (150, 156, 158, 120), 14, MAT['seam']); M.tube([(*c, s.hi + 21), (*c, s.hi + 23)], [r * 1.2, .1], (120, 124, 126), 14, MAT['seam'])
+    H = 26. if s.o['id'] == 1514576395 else 15.; M.tube([(*c, s.lo - .5), (*c, s.hi + H)], [r * .72, r * .62], (232, 226, 220, 90), 18, MAT['redbrick']); M.tube([(*c, s.hi + H), (*c, s.hi + H + 1), (*c, s.hi + H + 6)], [r * .62, r * 1.08, r * 1.08], (214, 196, 184, 120), 18, MAT['redbrick']); M.tube([(*c, s.hi + H + 6), (*c, s.hi + H + 8)], [r * 1.16, .1], (120, 124, 126), 18, MAT['seam'])
+
+
+def gateway(s, k0, p):
+    """a yard road through the building: opening, side walls, ceiling and a plain surround on both faces"""
+    M, P = s.M, s.poly; m, d, l, w = np.asarray(p['m']), np.asarray(p['d']), p['l'], p['w']; n = np.array([-d[1], d[0]]); t = np.linspace(-l, l, 9); zr = s.c.z(m[0] + d[0] * t, m[1] + d[1] * t); lo, zt = float(zr.min()) - .5, float(zr.max()) + conflicts.GATE; M.carve(k0, m, d, l, w, zt)
+    col = (*s.col, 120); mt = MAT['plaster']; g = P.intersection(conflicts.strip(p)); M.poly(g, zt, (206, 204, 198, 90), up=False, mat=MAT['concrete'])
+    for sg in (1, -1):
+        x = LineString([m + n * sg * w - d * l, m + n * sg * w + d * l]).intersection(P)
+        for q in getattr(x, 'geoms', [x]):
+            if q.geom_type != 'LineString' or q.length < .1: continue
+            a, b = np.array(q.coords[0]), np.array(q.coords[-1]); a, b = (a, b) if (b - a) @ d * sg < 0 else (b, a); M.wall(b, a, lo, zt, (206, 204, 198, 130), mat=mt)
+    for e in s.o['plan']:                                                  # the surround hides half-cut windows
+        x = LineString([e.a, e.b]).intersection(conflicts.strip(p, .001)); f = abs(e.n @ d)
+        if x.is_empty or x.length < 1 or f < .5: continue
+        N = max(len(e.bays or '.'), 1); bw = e.len / N; ts = sorted((np.array(c) - e.a) @ e.dir for c in (x.coords[0], x.coords[-1])); a0, a1 = max(np.floor((ts[0] - .15) / bw) * bw, 0), min(np.ceil((ts[1] + .15) / bw) * bw, e.len); q = lambda t, o=.05: e.a + e.dir * t + e.n * o; top = zt + .38
+        for u0, u1, z0, z1 in ((a0, ts[0], lo, top), (ts[1], a1, lo, top), (ts[0], ts[1], zt, top)):
+            if u1 - u0 > .02: M.wall(q(u0), q(u1), z0, z1, col, mat=mt, s0=u0)
+        M.quad((*q(a0, 0), top), (*q(a0), top), (*q(a1), top), (*q(a1, 0), top), TIN, mat=MAT['metal'], n=(0, 0, 1)); M.wall(q(a0, 0), q(a0), lo, top, col, mat=mt); M.wall(q(a1), q(a1, 0), lo, top, col, mat=mt)
+        for u, sg in ((ts[0], 1), (ts[1], -1)): a, b = q(u, 0), q(u); M.wall(*((b, a) if sg > 0 else (a, b)), lo, zt, col, mat=mt)
+        M.quad((*q(ts[0], 0), zt), (*q(ts[1], 0), zt), (*q(ts[1]), zt), (*q(ts[0]), zt), col, mat=mt, n=(0, 0, -1))
+    s.gates.append((conflicts.strip(p), lo, zt))
 
 
 def build(c, o, M):
-    s = Site(c, o, M); k = o['kind']
+    s = Site(c, o, M); k = o['kind']; k0 = len(M.p)
     if o['id'] in LAND: LAND[o['id']](s); return s
-    {'flats': flats, 'house': house, 'cottage': house, 'shed': shed, 'garage': garage, 'industrial': industrial, 'canopy': canopy, 'watertower': watertower}.get(k, public)(s); return s
+    {'flats': flats, 'house': house, 'cottage': house, 'shed': shed, 'garage': garage, 'industrial': industrial, 'canopy': canopy, 'watertower': watertower}.get(k, public)(s)
+    for p in o.get('pass', ()): gateway(s, k0, p)
+    return s
 
 
 def address(s, uv):

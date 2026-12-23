@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 // Дома и всё твёрдое: материал стены (массив mat_*) плюс проёмы (массив open_*) в сетке фасада.
 // COLOR - окраска и загрязнение, UV - номер ячейки (шаг окон, этаж), UV2 - метры,
-// CUSTOM0 = материал, проём, зерно случайности, флаги (1 - светится само, 2 - один и тот же проём, 4 - без ночного света).
+// CUSTOM0.x = материал (5 бит), проём (6), зерно случайности (8), флаги (1 - светится само, 2 - один и тот же проём, 4 - без ночного света, 8 - швы панелей, 16 - позолота).
 
 uniform sampler2DArray mat_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray mat_n : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -25,8 +25,13 @@ float hash(vec3 q) {
 	return fract((q.x + q.y) * q.z);
 }
 
+// Compatibility отдаёт цвета текстур в sRGB и в нём же ждёт ALBEDO и EMISSION, остальные рендереры считают в линейном виде.
+vec3 lin(vec3 c, bool srgb) { return srgb ? c * (c * (c * 0.305306 + 0.682171) + 0.012523) : c; }
+vec3 enc(vec3 c, bool srgb) { return srgb ? max(1.055 * pow(max(c, vec3(0.0)), vec3(0.416667)) - 0.055, vec3(0.0)) : c; }
+
 void vertex() {
-	id = floor(CUSTOM0 * 255.0 + 0.5);
+	int k = int(CUSTOM0.x);
+	id = vec4(float(k & 31), float((k >> 5) & 63), float((k >> 11) & 255), float(k >> 19));
 	wn = NORMAL;
 }
 
@@ -34,6 +39,7 @@ void fragment() {
 	int m = int(id.x), fl = int(id.w);
 	vec2 uv = UV2 / SIZE[m];
 	vec4 a = texture(mat_a, vec3(uv.x, -uv.y, id.x)), n = texture(mat_n, vec3(uv.x, -uv.y, id.x));
+	a.rgb = lin(a.rgb, OUTPUT_IS_SRGB);
 	float macro = texture(mat_a, vec3(UV2 / 23.0, 2.0)).a * 0.6 + texture(mat_a, vec3(UV2 / 9.0, 1.0)).a * 0.4;
 	vec3 tint = COLOR.rgb * COLOR.rgb;
 	vec3 c = a.rgb * tint * (1.0 - COLOR.a * 0.40 * smoothstep(0.35, 0.85, macro));
@@ -41,6 +47,7 @@ void fragment() {
 	vec2 nn = n.rg * 2.0 - 1.0;
 	vec3 emis = vec3(0.0);
 	if ((fl & 1) != 0) { emis = c * (0.25 + night * 3.0); }
+	if ((fl & 16) != 0) { metal = 0.92; rough = 0.24; ao = 1.0; }       // позолота
 	if ((fl & 8) != 0) {                                  // швы между панелями
 		vec2 f = fract(UV), w = fwidth(UV) * vec2(3.2, 2.8), d = min(f, 1.0 - f) * vec2(3.2, 2.8);
 		vec2 j = (1.0 - smoothstep(vec2(0.010), vec2(0.022) + w * 1.2, d)) * clamp(0.05 / (w + 0.02), 0.0, 1.0);
@@ -52,7 +59,7 @@ void fragment() {
 		float k = (fl & 2) != 0 ? mod(id.z, VARS[int(id.y)]) : floor(h * VARS[int(id.y)] * 0.9999);
 		vec3 q = vec3(f.x, 1.0 - f.y, id.y + k);
 		vec4 o = textureGrad(open_a, q, vec2(dx.x, -dx.y), vec2(dy.x, -dy.y)), on = textureGrad(open_n, q, vec2(dx.x, -dx.y), vec2(dy.x, -dy.y));
-		vec3 oc = o.rgb;
+		vec3 oc = lin(o.rgb, OUTPUT_IS_SRGB);
 		if (id.y > 59.5 && id.y < 61.5) { oc *= tint; }
 		c = mix(c, oc, o.a);
 		rough = mix(rough, on.b, o.a);
@@ -68,11 +75,11 @@ void fragment() {
 	}
 	NORMAL_MAP = vec3(nn * 0.5 + 0.5, 1.0);
 	NORMAL_MAP_DEPTH = 1.0;
-	ALBEDO = c;
+	ALBEDO = enc(c, OUTPUT_IS_SRGB);
 	ROUGHNESS = mix(rough, 0.25, wetness * step(0.5, wn.y));
 	METALLIC = metal;
 	SPECULAR = 0.45;
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.35;
-	EMISSION = emis;
+	EMISSION = enc(emis, OUTPUT_IS_SRGB);
 }

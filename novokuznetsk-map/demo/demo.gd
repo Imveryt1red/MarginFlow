@@ -56,15 +56,15 @@ func set_hour(h: float) -> void:
 	var day := smoothstep(-0.10, 0.18, up)
 	var low := smoothstep(0.42, 0.04, up)
 	sun.look_at_from_position(Vector3.ZERO, -Vector3(dir.x, maxf(up, 0.05), dir.z))
-	sun.light_energy = 1.45 * smoothstep(-0.02, 0.16, up) + 0.03
+	sun.light_energy = 1.45 * smoothstep(-0.02, 0.16, up) + 0.26 * (1.0 - day)
 	sun.light_color = Color(1.0, 0.95, 0.87).lerp(Color(1.0, 0.62, 0.34), low * day) if up > -0.05 else Color(0.55, 0.65, 0.95)
 	var sky: ProceduralSkyMaterial = env.sky.sky_material
-	sky.sky_top_color = Color(0.012, 0.018, 0.040).lerp(Color(0.27, 0.44, 0.72), day)
-	sky.sky_horizon_color = Color(0.035, 0.040, 0.060).lerp(Color(0.70, 0.78, 0.86).lerp(Color(0.95, 0.66, 0.46), low * 0.8), day)
+	sky.sky_top_color = Color(0.045, 0.060, 0.115).lerp(Color(0.27, 0.44, 0.72), day)
+	sky.sky_horizon_color = Color(0.200, 0.165, 0.150).lerp(Color(0.70, 0.78, 0.86).lerp(Color(0.95, 0.66, 0.46), low * 0.8), day)
 	sky.ground_horizon_color = sky.sky_horizon_color
 	sky.ground_bottom_color = Color(0.01, 0.01, 0.012).lerp(Color(0.26, 0.27, 0.24), day)
-	env.ambient_light_energy = lerpf(0.10, 0.62, day)
-	env.ambient_light_color = Color(0.45, 0.55, 0.85).lerp(Color(0.86, 0.85, 0.82), day)
+	env.ambient_light_energy = lerpf(2.8, 0.62, day)
+	env.ambient_light_color = Color(0.150, 0.170, 0.250).lerp(Color(0.86, 0.85, 0.82), day)
 	env.fog_light_color = sky.sky_horizon_color
 	map.night = 1.0 - smoothstep(-0.06, 0.12, up)
 	$Car/HeadL.visible = map.night > 0.3

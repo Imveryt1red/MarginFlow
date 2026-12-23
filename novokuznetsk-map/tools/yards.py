@@ -41,12 +41,13 @@ def garages(c):
             for r in getattr(q, 'geoms', [q]):
                 if r.is_empty or r.area < 90: continue
                 s = np.array(r.exterior.coords) @ u; x0, x1 = s.min(), s.max(); xs = np.arange(x0, x1, 1.75); ok = [r.contains(LineString([u * x + v * (m @ v + y - 5.6), u * x + v * (m @ v + y + 5.6)])) for x in xs]; st = None
-                for x, f in list(zip(xs, ok)) + [(x1 + 9, False)]:
+                for x, f in list(zip(xs, ok)) + [(x1, False)]:
                     if f and st is None: st = x
                     if st is not None and (not f or x - st > 52):
-                        if x - st > 9:
-                            A, B = u * (st + .4) + v * (m @ v + y), u * (x - 2.2) + v * (m @ v + y); poly = LineString([A, B]).buffer(5.8, cap_style='flat'); k += 1; o = dict(id=-(i * 10 + k % 10), poly=poly, tags={}, kind='garage', floors=1, area=poly.area, L=float(np.hypot(*(B - A))), W=11.6, ang=a, thick=5, long=1, lv=None, half=1., roofc=None, nb=False, x=poly.centroid.x, y=poly.centroid.y, seed=rng.randrange(1 << 30), name='', zone=None, style='garage', roof='flat', color=rng.choice(['redbrick', 'silicate', 'concrete', 'concrete']), roofcol='bitumen', proc=True); o['plan'] = plan.edges(poly); o['doors'] = []; out.append(o)
+                        if last - st > 7:                                  # last = the last cross-section that is free of roads
+                            A, B = u * (st + .3) + v * (m @ v + y), u * (last - .3) + v * (m @ v + y); poly = LineString([A, B]).buffer(5.8, cap_style='flat'); k += 1; o = dict(id=-(i * 10 + k % 10), poly=poly, tags={}, kind='garage', floors=1, area=poly.area, L=float(np.hypot(*(B - A))), W=11.6, ang=a, thick=5, long=1, lv=None, half=1., roofc=None, nb=False, x=poly.centroid.x, y=poly.centroid.y, seed=rng.randrange(1 << 30), name='', zone=None, style='garage', roof='flat', color=rng.choice(['redbrick', 'silicate', 'concrete', 'concrete']), roofcol='bitumen', proc=True); o['plan'] = plan.edges(poly); o['doors'] = []; out.append(o)
                         st = None if not f else x + 5
+                    if f: last = x
             y += 11.8 + 7.2
     return out
 

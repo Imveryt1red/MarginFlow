@@ -29,7 +29,7 @@ def build():
     st = np.random.default_rng(9); d, i = worley(N, 9000, 6); peb = st.random(9000)[i]; spot = np.clip(1 - d[..., 0] / 2.6, 0, 1)
     put('panel', 3.0, g3(.84 + .035 * big + .05 * (mid - .5)) + (spot * (peb - .5) * .24)[..., None], spot * .5 + mid * .3, .92, 1.6)
     put('plaster', 3.0, g3(.88 + .07 * big + .05 * (mid - .5) - .07 * smooth(.72, 1, streak)), mid * .5 + fine * .2, .93, 1.0)
-    pk = smooth(.70, .78, spectral(N, 2.0, 2, 60, 12)); put('stucco', 3.0, lerp(g3(.86 + .09 * big - .10 * smooth(.6, 1, streak) + .05 * mid), g3(.60 + .12 * mid) * [1, .95, .88], (pk * .8)[..., None]), mid * .7 + fine * .4 - pk * .9, .94, 1.4)
+    pk = smooth(.80, .88, spectral(N, 2.0, 2, 60, 12)); put('stucco', 3.0, lerp(g3(.86 + .09 * big - .10 * smooth(.6, 1, streak) + .05 * mid), g3(.60 + .12 * mid) * [1, .95, .88], (pk * .5)[..., None]), mid * .7 + fine * .4 - pk * .5, .94, 1.2)
     rgb, m, _ = bricks(8, 28, ['#8e4a37', '#9a5440', '#7f4133', '#a35f48', '#8a4b3a', '#74402f'], '#8d857a', 20); put('redbrick', 2.08, rgb, m + mid * .25, .9, 3)
     rgb, m, _ = bricks(8, 21, ['#cfcbc1', '#d8d5cc', '#c6c1b6', '#dcd9d1', '#beb9ad'], '#9a958b', 21, vary=.10); put('silicate', 2.08, rgb * (.93 + .1 * big)[..., None], m + mid * .2, .9, 2.6)
     rgb, h, m, gr = boards(11, seed=22); put('plank', 1.6, rgb * (1 - .16 * smooth(.6, .95, spectral(N, 1.9, 2, 80, 23)))[..., None], h, .82, 5)

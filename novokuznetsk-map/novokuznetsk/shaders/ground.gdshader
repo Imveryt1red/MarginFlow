@@ -24,63 +24,68 @@ void vertex() {
 const float LAYER[12] = float[](0.0, 2.0, 3.0, 7.0, 8.0, 11.0, 3.0, 9.0, 8.0, 4.0, 10.0, 4.0);
 const float TILE[12] = float[](5.0, 4.0, 4.0, 2.0, 2.5, 4.0, 4.0, 2.0, 5.0, 4.0, 4.0, 4.0);
 
-void fetch(float layer, vec2 uv, vec2 dx, vec2 dy, float w, inout vec4 a, inout vec4 n) {
+// Compatibility отдаёт цвета текстур в sRGB и в нём же ждёт ALBEDO и EMISSION, остальные рендереры считают в линейном виде.
+vec3 lin(vec3 c, bool srgb) { return srgb ? c * (c * (c * 0.305306 + 0.682171) + 0.012523) : c; }
+vec3 enc(vec3 c, bool srgb) { return srgb ? max(1.055 * pow(max(c, vec3(0.0)), vec3(0.416667)) - 0.055, vec3(0.0)) : c; }
+
+void fetch(bool srgb, float layer, vec2 uv, vec2 dx, vec2 dy, float w, inout vec4 a, inout vec4 n) {
 	if (w > 0.004) {
-		a += textureGrad(albedo_tex, vec3(uv, layer), dx, dy) * w;
+		vec4 c = textureGrad(albedo_tex, vec3(uv, layer), dx, dy);
+		a += vec4(lin(c.rgb, srgb), c.a) * w;
 		n += textureGrad(normal_tex, vec3(uv, layer), dx, dy) * w;
 	}
 }
 
 // трава: два по-разному повёрнутых образца прячут повтор рисунка
-void lawn(vec2 q, vec2 dx, vec2 dy, float w, float macro, inout vec4 a, inout vec4 n) {
+void lawn(bool srgb, vec2 q, vec2 dx, vec2 dy, float w, float macro, inout vec4 a, inout vec4 n) {
 	if (w <= 0.004) { return; }
 	const mat2 R = mat2(vec2(0.108, 0.071), vec2(-0.071, 0.108));
 	float k = smoothstep(0.35, 0.65, macro);
 	vec4 g = vec4(0.0), m = vec4(0.0);
-	fetch(4.0, q * 0.25, dx * 0.25, dy * 0.25, 1.0 - k * 0.7, g, m);
-	fetch(4.0, R * q, R * dx, R * dy, k * 0.7, g, m);
-	g.rgb = mix(vec3(dot(g.rgb, vec3(0.3, 0.6, 0.1))), g.rgb, 0.66) * mix(vec3(0.62, 0.62, 0.66), vec3(1.02, 0.88, 0.90), macro) * grass_tint;
+	fetch(srgb, 4.0, q * 0.25, dx * 0.25, dy * 0.25, 1.0 - k * 0.7, g, m);
+	fetch(srgb, 4.0, R * q, R * dx, R * dy, k * 0.7, g, m);
+	g.rgb = mix(vec3(dot(g.rgb, vec3(0.3, 0.6, 0.1))), g.rgb, 0.66) * mix(vec3(0.62, 0.62, 0.66), vec3(1.02, 0.88, 0.90), macro) * lin(grass_tint, srgb);
 	a += g * w;
 	n += m * w;
 }
 
 void fragment() {
+	bool srgb = OUTPUT_IS_SRGB;
 	float t = 1.0 / TILE[kind];
 	vec2 uv = p * t;
 	vec2 dx = dFdx(p), dy = dFdy(p);
 	float macro = texture(albedo_tex, vec3(p / 62.5, 1.0)).a * 0.6 + texture(albedo_tex, vec3(p / 25.0, 5.0)).a * 0.4;
 	float fine = textureGrad(albedo_tex, vec3(p * 0.25, 3.0), dx * 0.25, dy * 0.25).a;
 	vec4 a = vec4(0.0), n = vec4(0.0);
-	float bright = 1.0;
 	if (kind == 11) {
-		float bare = smoothstep(0.48, 1.05, COLOR.r + (fine - 0.5) * 0.7 + (macro - 0.5) * 0.45);
+		float bare = 0.86 * smoothstep(0.55, 1.12, COLOR.r + (fine - 0.5) * 0.7 + (macro - 0.5) * 0.45);
 		float wood = smoothstep(0.35, 0.65, COLOR.g + (macro - 0.5) * 0.35) * (1.0 - bare);
-		fetch(6.0, p * 0.25, dx * 0.25, dy * 0.25, bare * 0.25, a, n);
-		fetch(3.0, p * 0.25, dx * 0.25, dy * 0.25, bare * 0.75, a, n);
-		fetch(5.0, p * 0.25, dx * 0.25, dy * 0.25, wood, a, n);
-		a.rgb = mix(vec3(dot(a.rgb, vec3(0.3, 0.6, 0.1))), a.rgb, 0.72) * mix(vec3(0.72, 0.70, 0.72), vec3(1.25, 1.24, 1.26), bare);
-		lawn(p, dx, dy, 1.0 - bare - wood, macro, a, n);
+		fetch(srgb, 6.0, p * 0.25, dx * 0.25, dy * 0.25, bare * 0.25, a, n);
+		fetch(srgb, 3.0, p * 0.25, dx * 0.25, dy * 0.25, bare * 0.75, a, n);
+		fetch(srgb, 5.0, p * 0.25, dx * 0.25, dy * 0.25, wood, a, n);
+		a.rgb = mix(vec3(dot(a.rgb, vec3(0.3, 0.6, 0.1))), a.rgb, 0.72) * mix(vec3(0.72, 0.70, 0.72), vec3(1.52, 1.50, 1.50), bare);
+		lawn(srgb, p, dx, dy, 1.0 - bare - wood, macro, a, n);
 		a.rgb *= mix(0.78, 1.22, COLOR.b);
 	} else if (kind == 0) {
-		float old = smoothstep(0.25, 0.75, COLOR.g + (macro - 0.5) * 0.5);
-		fetch(0.0, uv, dx * t, dy * t, 1.0 - old, a, n);
-		fetch(1.0, uv, dx * t, dy * t, old, a, n);
+		float old = smoothstep(0.10, 0.90, COLOR.g + (macro - 0.5) * 0.35);
+		fetch(srgb, 0.0, uv, dx * t, dy * t, 1.0 - old, a, n);
+		fetch(srgb, 1.0, uv, dx * t, dy * t, old, a, n);
 		float dust = 1.0 - smoothstep(0.0, 0.42, COLOR.r + (fine - 0.5) * 0.25);
 		a.rgb = mix(vec3(dot(a.rgb, vec3(0.33))), a.rgb, 0.45) * 1.55 + 0.022;
 		a.rgb = mix(a.rgb, vec3(0.20, 0.18, 0.15), dust * 0.5);
-		a.rgb *= 0.82 + 0.36 * macro;
+		a.rgb = mix(a.rgb, vec3(0.128, 0.125, 0.120), 0.35) * (0.90 + 0.20 * macro);
 	} else {
 		float soft = (kind == 1 || kind == 2 || kind == 6 || kind == 10) ? 1.0 - smoothstep(0.02, 0.30, COLOR.r + (fine - 0.5) * 0.30) : 0.0;
-		fetch(LAYER[kind], uv, dx * t, dy * t, 1.0 - soft, a, n);
+		fetch(srgb, LAYER[kind], uv, dx * t, dy * t, 1.0 - soft, a, n);
 		a.rgb *= 0.84 + 0.32 * macro;
-		lawn(p, dx, dy, soft, macro, a, n);
+		lawn(srgb, p, dx, dy, soft, macro, a, n);
 		if (kind == 4) { a.rgb *= 0.86; }
 		if (kind == 9) { a.rgb *= vec3(0.80, 0.98, 0.78); }
 	}
 	float up = smoothstep(0.5, 0.8, wn.y);
 	vec2 nn = (n.rg * 2.0 - 1.0) * normal_strength * up;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn + vec3(nn.x, 0.0, -nn.y)), 0.0)).xyz);
-	ALBEDO = a.rgb * mix(1.0, 0.62, wetness);
+	ALBEDO = enc(a.rgb * mix(1.0, 0.62, wetness), srgb);
 	ROUGHNESS = mix(n.b, 0.18, wetness * up);
 	SPECULAR = 0.35;
 	AO = n.a;

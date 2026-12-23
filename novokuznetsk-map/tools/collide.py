@@ -15,10 +15,10 @@ u16 = lambda a: np.ascontiguousarray(np.clip(np.round(a), 0, 65535).astype('<u2'
 
 class Solids:
     """collects everything a vehicle can hit, in local metres"""
-    def __init__(s): s.tri, s.kind, s.walls, s.posts = [], [], [], []
+    def __init__(s): s.tri, s.kind, s.walls, s.posts, s.tags, s.tag = [], [], [], [], [], ''
     def quad(s, a, b, c, d, kind): s.tri += [(a, b, c), (a, c, d)]; s.kind += [kind] * 2
     def fan(s, P, T, z, kind=SOLID_): s.tri += [tuple((*P[k], z) for k in t) for t in T]; s.kind += [kind] * len(T)
-    def wall(s, a, b, z0, z1): s.walls.append((a[0], a[1], b[0], b[1], z0, z1))
+    def wall(s, a, b, z0, z1): s.walls.append((a[0], a[1], b[0], b[1], z0, z1)); s.tags.append(s.tag)
 
     def box(s, c, d, w, dp, z0, z1, cap=True):
         """d along the width w"""

@@ -28,7 +28,7 @@ func surface(mesh: ArrayMesh, d: Dictionary, name: String) -> void:
 		a[Mesh.ARRAY_TEX_UV2] = d.w
 	if d.has("k"):
 		a[Mesh.ARRAY_CUSTOM0] = d.k
-		flags |= Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		flags |= Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
 	mesh.surface_set_name(mesh.get_surface_count() - 1, d.get("m", name))   # the map script finds the material by this name
 

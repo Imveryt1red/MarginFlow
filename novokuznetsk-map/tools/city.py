@@ -2,7 +2,7 @@
 import collections
 from shapely.strtree import STRtree
 from shapely.geometry import box
-import network
+import network, conflicts
 from geo import *
 
 
@@ -17,6 +17,7 @@ class City:
         s.D = district(); s.core = s.D.buffer(400); s.Z = np.load(BUILD + '/zfield.npy', mmap_mode='r'); s.WL = np.load(BUILD + '/wlevel.npy', mmap_mode='r')
         s.prof = {i: (P, z) for i, P, z in pickle.load(open(BUILD + '/profiles.pkl', 'rb'))}
         s.W = [w for w in network.load(s.core.buffer(300)) if w.id in s.prof]
+        conflicts.apply(s.W, pickle.load(open(BUILD + '/fixes.pkl', 'rb')))
         s.B = pickle.load(open(BUILD + '/plans.pkl', 'rb')); s.water = pickle.load(open(BUILD + '/water.pkl', 'rb'))
         s.nodes, s.ways, s.rels = load_osm()
         # a road counts as a deck only where it really hangs over something

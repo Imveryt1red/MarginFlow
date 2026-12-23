@@ -66,7 +66,35 @@ def box_house(M, o, z, zt):
 
 def height(o):
     k = o['kind']; n = o['floors']
+    if o['id'] in (619066812, 1514576395): return 13.5 if k == 'church' else 32.
     return {'house': 3.0 + 2.75 * (n - 1), 'cottage': 2.7, 'garage': 2.9, 'shed': 2.4, 'canopy': 5.4, 'church': 9., 'watertower': 16.}.get(k) or (n * plan.STOREY.get(o['style'], 2.8) + 1.6 if k == 'flats' else (7.2 if o['area'] > 1500 else 5.0 if o['area'] > 500 else 3.7) if k == 'industrial' else n * plan.STOREY.get(k, 3.3) + .8)
+
+
+GOLD, SNOW, NIGHT, WINE = (238, 182, 84), (232, 228, 224), (84, 90, 98), (170, 110, 112)
+
+
+def spin(M, c, prof, col, n=9):
+    """coarse tower or dome"""
+    a = np.arange(n + 1) / n * 2 * np.pi; ca, sa = np.cos(a), np.sin(a)
+    for (z0, r0), (z1, r1) in zip(prof[:-1], prof[1:]):
+        nr, nz = z1 - z0, r0 - r1; l = np.hypot(nr, nz) + 1e-9
+        for i in range(n): m = (a[i] + a[i + 1]) / 2; M.add([(c[0] + r0 * ca[i], c[1] + r0 * sa[i], z0), (c[0] + r0 * ca[i + 1], c[1] + r0 * sa[i + 1], z0), (c[0] + r1 * ca[i + 1], c[1] + r1 * sa[i + 1], z1), (c[0] + r1 * ca[i], c[1] + r1 * sa[i], z1)], (np.cos(m) * nr / l, np.sin(m) * nr / l, nz / l), (*col, 170))
+
+
+def dome(M, c, z, R, h, r=None, col=GOLD): r = r or R * .86; spin(M, c, [(z, r), (z + h, r)], SNOW); q = z + h; spin(M, c, [(q, r), (q + R * .3, R), (q + R * .75, R * .78), (q + R * 1.2, R * .34), (q + R * 1.9, .05)], col)
+
+
+def landmarks(c, M, o, g):
+    """domes and towers that are seen from far away"""
+    from landmarks import Ax
+    A = lambda a: Ax(o['poly'].minimum_rotated_rectangle.centroid.coords[0], np.radians(a)); i = o['id']
+    if i == 619066812:
+        q = A(212.045); dome(M, q(-4.2, 0), g + 14, 7.1, 11, 6.3); dome(M, q(20.1, -.7), g + 8, 3.6, 23, 3.3)
+        for a in (-13.8, 5.4):
+            for b in (-9.2, 9.3): dome(M, q(a, b), g + 13, 1.5, 8.5, 1.7)
+    elif i == 403048750: dome(M, A(154.)(2, 0), g + 7, 4.6, 7.5, 4., NIGHT)
+    elif i == 619086596: dome(M, A(0.)(0, 0), g + 8, 3.9, 6, 3.5, NIGHT)
+    elif i in (478502006, 403001286): dome(M, A(0.)(0, 0), g + 6, 1.3, 4.5, 1.)
 
 
 def tile(c, F, x0, y1, size, step, skip=(), houses=True):
@@ -81,7 +109,10 @@ def tile(c, F, x0, y1, size, step, skip=(), houses=True):
     for p, q in open_: A, B = P[p], P[q]; e = B - A; nn = np.array([e[1], -e[0], 0]); nn /= np.hypot(*nn[:2]) + 1e-9; dp = max(6., h.ravel()[p] + 5, h.ravel()[q] + 5); M.add([(A[0], A[1], A[2] - dp), (B[0], B[1], B[2] - dp), tuple(B), tuple(A)], (0, 0, 1), (200, 200, 200, 0), [uv[p], uv[q], uv[q], uv[p]])
     if houses:
         for o in c.lB.near(box(x0, y1 - size, x0 + size, y1)):
-            if x0 <= o['x'] < x0 + size and y1 - size <= o['y'] < y1 and o['area'] > 14 and o['kind'] != 'canopy': g = float(c.z(o['x'], o['y'])); box_house(M, o, g, g + height(o) + (.5 if o['kind'] in ('flats', 'house') else 0))
+            if x0 <= o['x'] < x0 + size and y1 - size <= o['y'] < y1 and o['area'] > 14 and o['kind'] != 'canopy': g = float(c.z(o['x'], o['y'])); box_house(M, o, g, g + height(o) + (.5 if o['kind'] in ('flats', 'house') else 0)); landmarks(c, M, o, g)
+        for i, x, y, t in c.P[('man_made', 'chimney')]:
+            if x0 <= x < x0 + size and y1 - size <= y < y1:
+                H, r0, r1 = (100., 4.9, 2.7) if i == 4628440689 else (48., 3.4, 2.2); g = float(c.z(x, y)); [spin(M, (x, y), [(g + H * k / 9 - (k == 0) * 2, r0 + (r1 - r0) * k / 9), (g + H * (k + 1) / 9, r0 + (r1 - r0) * (k + 1) / 9)], (184, 76, 60) if k % 2 == 0 and k >= (2 if H > 60 else 8) else (228, 224, 218)) for k in range(9)]
     return M
 
 

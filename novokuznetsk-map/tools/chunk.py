@@ -1,7 +1,7 @@
 """Builds the pack of one map chunk (500 x 500 m) from all generators."""
 import sys, time, traceback
 from roads import *
-import houses, props, collide
+import houses, props, collide, landmarks
 
 
 def tangents(A):
@@ -22,7 +22,7 @@ def surf(mesh, origin, mat=None, uv=True):
     d = dict(v=f32(p, 1 / 1024), n=f32(godot(n)), t=f32(np.c_[T, np.ones(len(T))]).ravel(), i=np.ascontiguousarray(A['i'][:, [0, 2, 1]].astype(np.int32)).ravel(), c=np.ascontiguousarray(np.clip(np.round(A['c']), 0, 255).astype(np.uint8)).ravel())
     if uv and np.any(A['u']): d['u'] = f32(A['u'], 1 / 1024 if mat not in ('sign', 'far') else None)
     if uv and np.any(A['v']): d['w'] = f32(A['v'], 1 / 256)
-    if np.any(A['k']): d['k'] = np.ascontiguousarray(np.clip(np.round(A['k']), 0, 255).astype(np.uint8)).ravel()
+    if np.any(A['k']): d['k'] = ident(A['k'])
     if mat: d['m'] = mat
     return d
 
@@ -49,6 +49,19 @@ def fence_walls(f, z):
     return out
 
 
+def blocks(hit, s, top):
+    """solid body of a building; a building with an archway stays open below"""
+    P = Polygon(s.ring)
+    if s.parts is not None:
+        for g, zt in s.parts: hit.block(g, s.lo - .5, zt)
+        return
+    if not s.gates: hit.block(P, s.lo - .5, top); return
+    lo, zt = min(g[1] for g in s.gates), max(g[2] for g in s.gates); q = P.buffer(0).difference(unary_union([g[0] for g in s.gates]))
+    for p in getattr(q, 'geoms', [q]):
+        if p.area > .3: hit.block(p, s.lo - .5, zt)
+    hit.block(P, zt, top)
+
+
 def build(c, cx, cy):
     r = triangulate(c, cx, cy); tin = Tin(r); o = (cx * CHUNK, -cy * CHUNK, 0.); hit = collide.Solids(); b = r['b']; B = b.bounds; sg = Mesh(); houses.SIGN[0] = sg
     G = ground(c, r, tin); solid = Mesh(); rails(c, r, tin, solid); bridges(c, r, solid, hit)
@@ -58,14 +71,18 @@ def build(c, cx, cy):
             p = Point(q['x'], q['y']); w = min((w for w in c.lW.near(p, 70) if w.kind == 'road'), key=lambda w: w.line.distance(p), default=None)
             if w is not None: k = w.line.interpolate(w.line.project(p)); v = np.array([k.x - p.x, k.y - p.y]); q['road'] = v / (np.hypot(*v) + 1e-9)
         if q['kind'] == 'church' and q['id'] not in houses.LAND: continue
-        k0 = len(solid.p); s = houses.build(c, q, solid)
+        hit.tag = f"{q['kind']} {q['id']}"; k0 = len(solid.p); s = houses.build(c, q, solid)
         if q['id'] in c.addr and ('a', c.addr[q['id']]) in c.uv and q['kind'] not in ('industrial', 'church'): houses.address(s, c.uv[('a', c.addr[q['id']])])
-        if not s.hollow and len(solid.p) > k0: top = s.top if s.top is not None else max(float(p[:, 2].max()) for p in solid.p[k0:]); hit.block(Polygon(s.ring), s.lo - .5, top)
-        for p, d, w, dp, z0, z1 in s.steps: hit.box(p, d, w, dp, z0, z1)
-    P = props.build(c, r, tin, solid); hit.posts += P.posts
+        if not s.hollow and len(solid.p) > k0: top = s.top if s.top is not None else max(float(p[:, 2].max()) for p in solid.p[k0:]); blocks(hit, s, top)
+        hit.tag += ' porch'
+        for p, d, w, dp, z0, z1 in s.steps:                                # steps that reach into a lane stay visible but do not stop a car
+            if not any(k.kind == 'road' and k.line.distance(Point(p)) < k.width / 2 + dp * .35 for k in c.lW.near(Point(p), 6)): hit.box(p, d, w, dp, z0, z1)
+    hit.tag = 'landmark'; landmarks.extras(c, b, solid, hit); P = props.build(c, r, tin, solid); hit.posts += P.posts; hit.tag = 'box'
     for x, y, z, a, w, d, h in P.boxes: hit.box((x, y), (np.cos(a), np.sin(a)), w, d, z - .2, z + h)
+    hit.tag = 'yard shed'
     for poly, top in P.walls: hit.block(poly, top - 3.2, top)
-    if len(P.fpan): hit.walls += [w for w in fence_walls(P.fpan, P.fz)]
+    if len(P.fpan): L = fence_walls(P.fpan, P.fz); hit.walls += L; hit.tags += ['fence'] * len(L)
+    c.last = (hit, P)                                          # for the checks
     M = []
     def put(name, far=0., shadow=True, **S):
         q = {k: v for k, v in ((k, surf(m, o, uv=k not in ('ground', 'mark', 'water'), mat=k)) for k, m in S.items()) if v}

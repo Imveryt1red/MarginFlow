@@ -4,7 +4,8 @@ extends Node3D
 ##
 ## Узел сам подгружает участки 500 x 500 м вокруг наблюдателя, строит под ним столкновения и прячет
 ## упрощённый дальний план там, где загружена подробная карта. Наблюдатель - узел из поля viewer,
-## а если оно пустое - текущая камера. Папку карты можно положить в любое место проекта.
+## а если оно пустое - текущая камера. Папку карты можно положить в любое место проекта, а сам узел сдвинуть
+## или повернуть вокруг вертикали. В сцене он опущен так, чтобы земля в начале координат была на высоте 0.
 
 signal chunk_ready(cell: Vector2i)
 signal chunk_removed(cell: Vector2i)
@@ -29,7 +30,8 @@ const FRICTION: Array[float] = [1.0, 0.72, 0.62, 0.95, 0.55, 0.8]
 @export_range(0.0, 1.0) var night := 0.0: set = set_night
 @export_range(0.0, 1.0) var wetness := 0.0: set = set_wetness
 @export_range(0.0, 3.0) var wind := 1.0: set = set_wind
-## Сколько ближайших уличных фонарей по-настоящему освещают дорогу ночью.
+## Сколько ближайших уличных фонарей по-настоящему освещают дорогу ночью. Под остальными рисуются световые пятна.
+## В рендерерах Compatibility и Mobile работают только пятна: там на один объект приходится не больше 8 источников.
 @export_range(0, 64) var lamp_lights := 18
 @export_group("Редактор")
 ## Показывать карту прямо в редакторе вокруг его камеры.
@@ -54,11 +56,12 @@ var _heights := PackedByteArray()
 var _grid := {}
 var _timer := 0.0
 var _lamp_timer := 0.0
+var _many_lights := false
 
 
 func _ready() -> void:
 	_dir = (get_script() as Script).resource_path.get_base_dir().get_base_dir()
-	for n in ["ground", "mark", "city", "water", "leaf", "sign", "impostor", "fence", "far"]:
+	for n in ["ground", "mark", "city", "water", "leaf", "sign", "impostor", "fence", "far", "pool"]:
 		_mats[n] = load(_dir + "/materials/" + n + ".tres")
 	_data = load(_dir + "/data/map.res")
 	var c: Array = _data.get_meta("chunks")
@@ -75,6 +78,8 @@ func _ready() -> void:
 	set_night(night)
 	set_wetness(wetness)
 	set_wind(wind)
+	_many_lights = RenderingServer.get_rendering_device() != null and ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method") != "mobile"
+	_mats.pool.set_shader_parameter("everywhere", 1.0)
 	if Engine.is_editor_hint(): set_physics_process(false)
 
 
@@ -158,10 +163,35 @@ func _install(c: Vector2i, scene: PackedScene) -> void:
 		if m is MeshInstance3D: _dress(m.mesh)
 		elif m is MultiMeshInstance3D: m.multimesh.mesh = _model(m.get_meta("model"))
 	if n.has_meta("col"): _cols[c] = n.get_meta("col")
+	_add_pools(n, n.get_meta("lamps", PackedVector3Array()))
 	_chunks[c] = n
 	add_child(n, false, Node.INTERNAL_MODE_BACK)
 	if _far.has(c): _far[c].visible = false
 	chunk_ready.emit(c)
+
+
+## Пятна света на земле под фонарями: их видно издалека, когда настоящие источники ещё не включены.
+func _add_pools(n: Node3D, lamps: PackedVector3Array) -> void:
+	if lamps.is_empty(): return
+	var q := PlaneMesh.new()
+	q.size = Vector2(36.0, 36.0)
+	q.material = _mats.pool
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = q
+	mm.instance_count = lamps.size()
+	for i in lamps.size():
+		var p := lamps[i]
+		var w := p + n.position
+		var up := Vector3(_grid_height(w.x - 8.0, w.z) - _grid_height(w.x + 8.0, w.z), 16.0, _grid_height(w.x, w.z - 8.0) - _grid_height(w.x, w.z + 8.0)).normalized()
+		var right := up.cross(Vector3.BACK).normalized()
+		mm.set_instance_transform(i, Transform3D(Basis(right, up, right.cross(up)), Vector3(p.x, p.y - 8.75, p.z)))
+	var m := MultiMeshInstance3D.new()
+	m.name = "pools"
+	m.multimesh = mm
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.visible = night > 0.01
+	n.add_child(m)
 
 
 func _drop(c: Vector2i) -> void:
@@ -363,8 +393,10 @@ func _free_cell(k: Vector2i) -> void:
 
 func set_night(v: float) -> void:
 	night = v
-	for n in ["city", "sign", "far"]:
+	for n in ["city", "sign", "far", "pool"]:
 		if _mats.has(n): _mats[n].set_shader_parameter("night", v)
+	for c: Node3D in _chunks.values():
+		if c.has_node("pools"): c.get_node("pools").visible = v > 0.01
 
 
 func set_wetness(v: float) -> void:
@@ -379,11 +411,12 @@ func set_wind(v: float) -> void:
 
 
 func _update_lamps(delta: float) -> void:
-	var on := night > 0.25 and lamp_lights > 0
-	if not on and _lamps.is_empty(): return
 	_lamp_timer -= delta
 	if _lamp_timer > 0.0: return
 	_lamp_timer = 0.25
+	var on := night > 0.25 and lamp_lights > 0 and _many_lights
+	_mats.pool.set_shader_parameter("everywhere", 0.0 if on else 1.0)
+	if not on and _lamps.is_empty(): return
 	var p := viewer_position()
 	var best := []
 	if on:
@@ -398,8 +431,8 @@ func _update_lamps(delta: float) -> void:
 	while _lamps.size() < best.size():
 		var s := SpotLight3D.new()
 		s.light_color = Color(1.0, 0.80, 0.54)
-		s.spot_range = 22.0
-		s.spot_angle = 66.0
+		s.spot_range = 30.0
+		s.spot_angle = 73.0
 		s.spot_angle_attenuation = 0.7
 		s.spot_attenuation = 0.6
 		s.light_specular = 0.3
@@ -496,7 +529,7 @@ func street_at(world_pos: Vector3, max_distance := 25.0) -> Dictionary:
 				var d := maxf(h.distance_to(q) - e[l[i] + 10] * 0.005, 0.0) + h.distance_to(q) * 0.01
 				if d < best:
 					best = d
-					out = {edge = l[i], point = to_global(Vector3(h.x, a.y, h.y)), direction = (b - a).normalized(), distance = h.distance_to(q)}
+					out = {edge = l[i], point = to_global(Vector3(h.x, a.y, h.y)), direction = (global_basis * (b - a)).normalized(), distance = h.distance_to(q)}
 	if out:
 		var i: int = out.edge
 		out.name = _roads.get_meta("names")[e[i + 4]]
@@ -527,8 +560,8 @@ func geo_to_world(lat: float, lon: float) -> Vector3:
 	return to_global(Vector3(x, _grid_height(x, -y), -y))
 
 
-## Точка карты -> Vector2(широта, долгота).
-func world_to_geo(world_pos: Vector3) -> Vector2:
+## Точка карты -> {lat, lon}, WGS84. Словарь, а не Vector2: тому не хватает точности, ошибка дошла бы до полуметра.
+func world_to_geo(world_pos: Vector3) -> Dictionary:
 	var p := to_local(world_pos)
 	var lat: float = _data.get_meta("lat0")
 	var lon: float = _data.get_meta("lon0")
@@ -536,7 +569,7 @@ func world_to_geo(world_pos: Vector3) -> Vector2:
 		var q := to_local(geo_to_world(lat, lon))
 		lat += (q.z - p.z) / 111290.0
 		lon += (p.x - q.x) / (111320.0 * cos(deg_to_rad(lat)))
-	return Vector2(lat, lon)
+	return {lat = lat, lon = lon}
 
 
 static func _meridian(f: float) -> float:

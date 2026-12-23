@@ -179,7 +179,7 @@ def rails(c, r, tin, bl):
                 A, B = p + nn * (s + o0), p + nn * (s + o1); i = own if nrm == 0 else own[~paved[own]]
                 if not len(i): continue
                 Q = np.stack([np.c_[A[i], top[i] + h0], np.c_[A[i + 1], top[i + 1] + h0], np.c_[B[i + 1], top[i + 1] + h1], np.c_[B[i], top[i] + h1]], 1)[:, ::-1].reshape(-1, 3); N = np.array([0, 0, 1.]) if nrm == 0 else np.repeat(np.c_[nn[i] * nrm * .95, np.full(len(i), .3)], 4, 0)
-                bl.add(Q, N, (150, 148, 146) if nrm == 0 else (104, 74, 56), None, np.zeros((len(Q), 2)), (MAT['metal'], 0, 0, 0))
+                bl.add(Q, N, (196, 196, 198) if nrm == 0 else (126, 106, 92), None, np.zeros((len(Q), 2)), (MAT['metal'], 0, 0, 0))
         i = own[~paved[own]]                                   # sleepers
         if len(i) and w.kind == 'rail' or len(i):
             A, B = p - nn * 1.35, p + nn * 1.35; h = zz - .135; Q = np.stack([np.c_[A[i], h[i]], np.c_[A[i + 1], h[i + 1]], np.c_[B[i + 1], h[i + 1]], np.c_[B[i], h[i]]], 1)[:, ::-1].reshape(-1, 3)
