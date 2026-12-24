@@ -19,5 +19,6 @@ void vertex() {
 void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
 	float r = clamp(1.0 - dot(q, q), 0.0, 1.0);
-	ALBEDO = enc(vec3(1.0, 0.64, 0.29) * r * r * 0.20 * night * fade, OUTPUT_IS_SRGB);
+	// Там, где настоящих источников нет вовсе, пятна видны и вблизи: они слабее, чтобы сквозь свет был виден асфальт.
+	ALBEDO = enc(vec3(1.0, 0.64, 0.29) * r * r * mix(0.20, 0.09, everywhere) * night * fade, OUTPUT_IS_SRGB);
 }

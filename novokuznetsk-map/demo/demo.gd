@@ -19,18 +19,20 @@ T — время суток
 G — дождь
 L — светофоры: обычный режим / жёлтый мигающий
 F — свободная камера
-P — графика: полная / средняя / быстрая
+P — графика: от полной до самой быстрой
 F11 — во весь экран
 F1 — убрать подсказку
 Esc — выход"""
 const CREDITS := "Карта: © участники OpenStreetMap (ODbL), Copernicus DEM, ESA WorldCover, Meta и WRI. Подробнее в файле ATTRIBUTION"
-const QUALITY: Array[String] = ["полная", "средняя", "быстрая"]
+const QUALITY: Array[String] = ["полная", "средняя", "быстрая", "самая быстрая"]
 const EXIT := "Ещё раз Esc — выход"
+const EXIT_PHONE := "Ещё раз «Назад» — выход"
 
 var hour := 13.0
 var view := 0
 var fly := false
 var quality := 0
+var phone := false
 var _yaw := 0.0
 var _pitch := -0.22
 var _mouse := 0.0
@@ -39,12 +41,20 @@ var _fines := 0
 var _note := ""
 var _note_time := 0.0
 var _hud := {}
+var _blob: MeshInstance3D
 
 
 func _ready() -> void:
+	phone = OS.has_feature("mobile") or "--phone" in OS.get_cmdline_user_args()      # ключ - чтобы увидеть вид для телефона на компьютере
 	_places = map.places()
 	map.viewer = car
+	if phone:
+		get_window().content_scale_factor = 1.9
+		get_tree().quit_on_go_back = false
 	_make_hud()
+	if phone: set_quality(3)
+	if RenderingServer.get_rendering_device() == null:      # Compatibility: как и солнце, фары там светят слишком ярко
+		for l: Light3D in [$Car/HeadL, $Car/HeadR]: l.light_energy *= 0.8
 	set_hour(hour)
 	go_to(0)
 	lights.watch(car)
@@ -55,7 +65,7 @@ func _ready() -> void:
 
 func go_to(i: int) -> void:
 	if i < 0 or i >= _places.size(): return
-	map.ensure_loaded(_places[i].transform.origin, 200.0)
+	map.ensure_loaded(_places[i].transform.origin, 70.0 if phone else 200.0)
 	car.place(_places[i].transform)
 	_yaw = 0.0
 	_say(_places[i].name)
@@ -90,19 +100,52 @@ func set_hour(h: float) -> void:
 	$Car/HeadR.visible = map.night > 0.3
 
 
-## Графика: 0 - полная, 1 - средняя, 2 - быстрая, для слабых видеокарт.
+## Графика: 0 - полная, 1 - средняя, 2 - быстрая, для слабых видеокарт, 3 - самая быстрая, для телефона.
 func set_quality(q: int) -> void:
 	quality = q
-	map.detail = [1.0, 0.7, 0.45][q]
-	map.load_radius = [620.0, 500.0, 380.0][q]
-	map.lamp_lights = [18, 8, 0][q]
+	map.detail = [1.0, 0.7, 0.45, 0.3][q]
+	map.load_radius = [620.0, 500.0, 380.0, 260.0][q]
+	map.collision_radius = [170.0, 170.0, 130.0, 100.0][q]
+	map.lamp_lights = [18, 8, 0, 0][q]
 	sun.shadow_enabled = q < 2
-	sun.directional_shadow_max_distance = [260.0, 130.0, 130.0][q]
-	RenderingServer.directional_shadow_atlas_set_size([4096, 2048, 2048][q], true)
+	sun.directional_shadow_max_distance = 260.0 if q == 0 else 130.0
+	RenderingServer.directional_shadow_atlas_set_size(4096 if q == 0 else 2048, true)
+	if q >= 2 and _blob == null: _make_blob()
+	if _blob: _blob.visible = q >= 2
 	env.glow_enabled = q < 2
+	env.fog_density = 0.0005 if q == 3 else 0.00016      # дымка скрывает более близкий край видимости
+	cam.far = 3500.0 if q == 3 else 9000.0
 	get_viewport().msaa_3d = Viewport.MSAA_2X if q == 0 else Viewport.MSAA_DISABLED
-	get_viewport().scaling_3d_scale = 0.7 if q == 2 else 1.0
+	get_viewport().scaling_3d_scale = 1.0 if q < 2 else clampf((800.0 if q == 2 else 640.0) / get_window().size.y, 0.4, 1.0)
 	_say("Графика: " + QUALITY[q])
+
+
+## Мягкое пятно под машиной вместо тени, когда тени выключены.
+func _make_blob() -> void:
+	var g := GradientTexture2D.new()
+	g.fill = GradientTexture2D.FILL_RADIAL
+	g.fill_from = Vector2(0.5, 0.5)
+	g.fill_to = Vector2(0.5, 0.0)
+	g.gradient = Gradient.new()
+	g.gradient.offsets = PackedFloat32Array([0.0, 0.6, 1.0])
+	g.gradient.colors = PackedColorArray([Color(0, 0, 0, 0.75), Color(0, 0, 0, 0.5), Color(0, 0, 0, 0)])
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = g
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-1.25, 0, -2.6), Vector3(1.25, 0, -2.6), Vector3(1.25, 0, 2.6), Vector3(-1.25, 0, 2.6)])
+	a[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+	a[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	mesh.surface_set_material(0, m)
+	_blob = MeshInstance3D.new()
+	_blob.mesh = mesh
+	_blob.position.y = 0.1
+	_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	car.add_child(_blob)
 
 
 func set_fly(on: bool) -> void:
@@ -120,9 +163,7 @@ func set_fly(on: bool) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and (e.button_mask & MOUSE_BUTTON_MASK_RIGHT or fly):
-		_yaw -= e.relative.x * 0.005
-		_pitch = clampf(_pitch - e.relative.y * 0.004, -1.45, 0.9)
-		_mouse = 2.0
+		_look(e.relative)
 	if not (e is InputEventKey and e.pressed and not e.echo): return
 	var k: int = e.physical_keycode
 	if k >= KEY_1 and k <= KEY_9: go_to(k - KEY_1)
@@ -131,9 +172,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		KEY_C: view = (view + 1) % 3
 		KEY_T: set_hour(HOURS[(HOURS.find(HOURS.reduce(func(m, h): return h if absf(h - hour) < absf(m - hour) else m)) + 1) % HOURS.size()])
 		KEY_G: map.wetness = 0.0 if map.wetness > 0.5 else 1.0
-		KEY_M:
-			_hud.big.visible = not _hud.big.visible
-			_hud.names.visible = _hud.big.visible
+		KEY_M: _show_map(not _hud.big.visible)
+		KEY_F1 when phone: _show_about(not _hud.about.visible)
 		KEY_F1:
 			_hud.help.visible = not _hud.help.visible
 			_hud.credits.visible = _hud.help.visible
@@ -149,6 +189,41 @@ func _unhandled_input(e: InputEvent) -> void:
 			if fly: set_fly(false)
 			elif _note == EXIT and _note_time > 0.0: get_tree().quit()
 			else: _say(EXIT)
+
+
+## Кнопка «Назад» на телефоне: закрывает карту или страницу, а из поездки выходит со второго нажатия.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_GO_BACK_REQUEST or not phone: return
+	if _hud.about.visible: _show_about(false)
+	elif _hud.big.visible: _show_map(false)
+	elif _note == EXIT_PHONE and _note_time > 0.0: get_tree().quit()
+	else: _say(EXIT_PHONE)
+
+
+func _show_map(on: bool) -> void:
+	_hud.big.visible = on
+	_hud.names.visible = on
+	if phone: _hud.mini.visible = not on
+	if phone and on: _show_about(false)
+
+
+func _show_about(on: bool) -> void:
+	_hud.about.visible = on
+	_hud.touch.driving = not on
+	if on: _show_map(false)
+	var l: Label = _hud.about.get_child(0)
+	if l.text or not on: return
+	var about := FileAccess.get_file_as_string("res://novokuznetsk/ATTRIBUTION.md")
+	l.text = "Источники данных карты\n\n" + about.substr(maxi(about.find("- ©"), 0)) + "\n\nGodot Engine\n\n" + Engine.get_license_text()
+	l.text += "\n\nВ составе Godot Engine:\n"
+	for c: Dictionary in Engine.get_copyright_info():
+		for part: Dictionary in c.parts: l.text += "\n%s: © %s. %s" % [c.name, "; ".join(part.copyright), part.license]
+
+
+func _look(by: Vector2) -> void:
+	_yaw -= by.x * 0.005
+	_pitch = clampf(_pitch - by.y * 0.004, -1.45, 0.9)
+	_mouse = 2.0
 
 
 func _process(delta: float) -> void:
@@ -226,29 +301,44 @@ func _make_hud() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
-	_hud.speed = _label(root, 46, Control.PRESET_BOTTOM_LEFT, Vector2(26, -22))
-	_hud.street = _label(root, 21, Control.PRESET_BOTTOM_LEFT, Vector2(28, -86))
-	_hud.light = _label(root, 21, Control.PRESET_CENTER_TOP, Vector2(0, 18), HORIZONTAL_ALIGNMENT_CENTER)
-	_hud.note = _label(root, 26, Control.PRESET_CENTER_TOP, Vector2(0, 56), HORIZONTAL_ALIGNMENT_CENTER)
+	var side := 380.0 if phone else 620.0          # сторона большой карты
+	if phone:
+		_hud.speed = _label(root, 38, Control.PRESET_TOP_LEFT, Vector2(20, 2))
+		_hud.street = _label(root, 16, Control.PRESET_TOP_LEFT, Vector2(21, 56))
+		_hud.fps = _label(root, 13, Control.PRESET_TOP_LEFT, Vector2(21, 82))
+		_hud.light = _label(root, 19, Control.PRESET_CENTER_TOP, Vector2(0, 62), HORIZONTAL_ALIGNMENT_CENTER)
+		_hud.note = _label(root, 21, Control.PRESET_CENTER_TOP, Vector2(0, 92), HORIZONTAL_ALIGNMENT_CENTER)
+		_hud.credits = _label(root, 10, Control.PRESET_CENTER_BOTTOM, Vector2(0, -6), HORIZONTAL_ALIGNMENT_CENTER)
+		_hud.credits.text = "Карта: © участники OpenStreetMap (ODbL),\nCopernicus DEM, ESA WorldCover, Meta и WRI"
+		_hud.mini = _make_map(root, Vector2(126, 126), 700.0)
+		_hud.mini.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
+		_hud.mini.position.y = 64.0
+	else:
+		_hud.speed = _label(root, 46, Control.PRESET_BOTTOM_LEFT, Vector2(26, -22))
+		_hud.street = _label(root, 21, Control.PRESET_BOTTOM_LEFT, Vector2(28, -86))
+		_hud.fps = _label(root, 15, Control.PRESET_TOP_RIGHT, Vector2(-16, 12), HORIZONTAL_ALIGNMENT_RIGHT)
+		_hud.light = _label(root, 21, Control.PRESET_CENTER_TOP, Vector2(0, 18), HORIZONTAL_ALIGNMENT_CENTER)
+		_hud.note = _label(root, 26, Control.PRESET_CENTER_TOP, Vector2(0, 56), HORIZONTAL_ALIGNMENT_CENTER)
+		_hud.credits = _label(root, 13, Control.PRESET_CENTER_BOTTOM, Vector2(0, -10), HORIZONTAL_ALIGNMENT_CENTER)
+		_hud.credits.text = CREDITS
+		_hud.mini = _make_map(root, Vector2(210, 210), 900.0)
+		_hud.mini.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
 	_hud.help = _label(root, 15, Control.PRESET_TOP_LEFT, Vector2(16, 12))
 	_plate(_hud.help, 10, 0.5)
 	_hud.help.text = HELP
-	_hud.credits = _label(root, 13, Control.PRESET_CENTER_BOTTOM, Vector2(0, -10), HORIZONTAL_ALIGNMENT_CENTER)
-	_hud.credits.text = CREDITS
-	_hud.fps = _label(root, 15, Control.PRESET_TOP_RIGHT, Vector2(-16, 12), HORIZONTAL_ALIGNMENT_RIGHT)
-	_hud.mini = _make_map(root, Vector2(210, 210), 900.0)
-	_hud.mini.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
-	_hud.big = _make_map(root, Vector2(620, 620), 12000.0)
+	_hud.help.visible = not phone
+	_hud.big = _make_map(root, Vector2(side, side), 12000.0)
 	_hud.big.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	_hud.big.visible = false
-	_hud.names = _label(root, 17, Control.PRESET_CENTER, Vector2(322, 0))
-	_hud.names.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_hud.names = _label(root, 13 if phone else 17, Control.PRESET_CENTER, Vector2(side * 0.5 + 12, 58 if phone else 0))
+	_hud.names.grow_vertical = Control.GROW_DIRECTION_BEGIN if phone else Control.GROW_DIRECTION_BOTH      # на телефоне внизу педали
 	_hud.names.visible = false
 	_plate(_hud.names, 12, 0.6)
 	_hud.names.text = "\n".join(range(_places.size()).map(func(i): return "%d — %s" % [i + 1, _places[i].name]))
+	if phone: _make_touch(root)
 	var taken: Array[Rect2] = []
 	for i in _places.size():
-		var p := _on_map(_places[i].transform.origin, Vector3.ZERO, 12000.0, 620.0)
+		var p := _on_map(_places[i].transform.origin, Vector3.ZERO, 12000.0, side)
 		var dot := ColorRect.new()
 		dot.color = Color(1, 0.86, 0.2)
 		dot.size = Vector2(5, 5)
@@ -257,7 +347,7 @@ func _make_hud() -> void:
 		var r := Rect2(p, Vector2(19, 21))
 		for o: Vector2 in [Vector2(5, -10), Vector2(-24, -10), Vector2(-9, -26), Vector2(-9, 5), Vector2(27, -10), Vector2(-46, -10)]:      # соседние номера не должны закрывать друг друга
 			r.position = p + o
-			if not taken.any(func(t): return t.intersects(r)): break
+			if Rect2(0, 0, side, side).encloses(r) and not taken.any(func(t): return t.intersects(r)): break
 		taken.append(r)
 		var l := Label.new()
 		l.text = str(i + 1)
@@ -267,6 +357,37 @@ func _make_hud() -> void:
 		l.position = r.position
 		l.custom_minimum_size = r.size
 		_hud.big.add_child(l)
+
+
+## Телефон: кнопки на экране, отступы от выреза и страница с источниками данных.
+func _make_touch(root: Control) -> void:
+	var t: Control = load("res://demo/touch.gd").new()
+	t.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(t)
+	t.looked.connect(func(by): _look(by * 1.3))
+	_hud.touch = t
+	var fit := func() -> void:
+		var w := get_window().size
+		var safe := DisplayServer.get_display_safe_area() if OS.has_feature("mobile") else Rect2i(Vector2i.ZERO, w)
+		var k := get_viewport().get_visible_rect().size.x / maxf(w.x, 1.0)
+		root.offset_left = clampf(safe.position.x * k, 0.0, 80.0)
+		root.offset_right = -clampf((w.x - safe.end.x) * k, 0.0, 80.0)
+		var wide: float = _hud.big.size.x + 12.0 + _hud.names.size.x      # карта со списком мест: на коротком экране сдвигается влево
+		_hud.big.position.x = clampf((root.size.x - _hud.big.size.x) * 0.5, 0.0, maxf(root.size.x - wide - 6.0, 0.0))
+		_hud.names.position.x = _hud.big.position.x + _hud.big.size.x + 12.0
+	get_window().size_changed.connect(fit)
+	fit.call_deferred()
+	var box := ScrollContainer.new()
+	root.add_child(box)
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 60)
+	box.visible = false
+	var l := Label.new()
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", 13)
+	_plate(l, 14, 0.88)
+	box.add_child(l)
+	_hud.about = box
 
 
 func _make_map(root: Control, size: Vector2, span: float) -> Control:
@@ -303,7 +424,7 @@ func _update_hud() -> void:
 	_hud.speed.modulate = Color(1, 0.5, 0.4) if s and car.speed_kmh() > s.speed_limit + 5 else Color.WHITE
 	var g: Dictionary = lights.signal_for(car.global_position, -car.global_transform.basis.z)
 	_hud.light.text = ("Светофор %d м: %s, ещё %d с" % [roundi(g.distance), g.state_name, ceili(g.time_left)] if is_finite(g.time_left) else "Светофор: " + g.state_name) if g else ""
-	_hud.note.text = _note if _note_time > 0.0 else ""
+	_hud.note.text = _note if _note_time > 0.0 and not (phone and _hud.big.visible) else ""
 	_hud.fps.text = "Кадров/с: %d\nГрафика: %s" % [Engine.get_frames_per_second(), QUALITY[quality]]
 	for m: Control in [_hud.mini, _hud.big]:
 		var span: float = m.get_meta("span")
